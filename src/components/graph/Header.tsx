@@ -90,6 +90,8 @@ export default function Header({
   const [sheetOpen, setSheetOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const copyResetRef = useRef<number | null>(null);
+  const [copied, setCopied] = useState(false);
   const dark = theme === 'dark';
 
   useEffect(() => {
@@ -144,6 +146,36 @@ export default function Header({
     action();
     setSheetOpen(false);
   };
+
+  const copySyncCode = async () => {
+    if (!syncCode) return;
+
+    try {
+      await navigator.clipboard.writeText(syncCode);
+      setCopied(true);
+    } catch {
+      const result = prompt('Copy sync code:', syncCode);
+      if (result === null) return;
+      setCopied(true);
+    }
+
+    if (copyResetRef.current !== null) {
+      window.clearTimeout(copyResetRef.current);
+    }
+
+    copyResetRef.current = window.setTimeout(() => {
+      setCopied(false);
+      copyResetRef.current = null;
+    }, 1500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (copyResetRef.current !== null) {
+        window.clearTimeout(copyResetRef.current);
+      }
+    };
+  }, []);
 
   const syncStatusLabel =
     syncStatus === 'syncing'
@@ -382,9 +414,18 @@ export default function Header({
             </>
           ) : (
             <>
-              <div className="px-2 py-1 rounded-md bg-muted text-xs font-mono text-foreground/80">
-                {syncCode} • {syncStatusLabel}
-              </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={copySyncCode}
+                    className="px-2 py-1 rounded-md bg-muted text-xs font-mono text-foreground/80 hover:bg-muted/80 transition-colors"
+                  >
+                    {syncCode} • {copied ? 'Copied' : syncStatusLabel}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Click to copy sync code</TooltipContent>
+              </Tooltip>
               <Button
                 variant="outline"
                 size="sm"
@@ -522,9 +563,13 @@ export default function Header({
                   </>
                 ) : (
                   <>
-                    <p className="px-2 py-1 text-xs text-muted-foreground font-mono">
-                      {syncCode} • {syncStatusLabel}
-                    </p>
+                    <button
+                      type="button"
+                      onClick={copySyncCode}
+                      className="w-full text-left px-2 py-1 text-xs text-muted-foreground font-mono rounded hover:bg-muted/60 transition-colors"
+                    >
+                      {syncCode} • {copied ? 'Copied' : syncStatusLabel}
+                    </button>
                     <SheetButton
                       icon={<Cloud className="h-4 w-4" />}
                       label="Sync now"
