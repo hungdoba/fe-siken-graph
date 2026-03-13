@@ -133,7 +133,7 @@ export default function GraphPage() {
       } catch {
         setSyncStatus('error');
       }
-    }, 1500);
+    }, 5000);
 
     return () => {
       window.clearTimeout(timer);

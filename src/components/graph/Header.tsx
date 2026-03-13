@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useMemo } from 'react';
+import Image from 'next/image';
 import type { Node, GraphData, Theme } from '@/types';
 import { getAllNodes, getLeafNodes, computeScore } from '@/lib/graphUtils';
 import { cn } from '@/lib/utils';
@@ -36,6 +37,7 @@ import {
   Cloud,
   Link2,
   Unlink,
+  ChevronUp,
 } from 'lucide-react';
 
 type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
@@ -166,7 +168,7 @@ export default function Header({
     copyResetRef.current = window.setTimeout(() => {
       setCopied(false);
       copyResetRef.current = null;
-    }, 1500);
+    }, 5000);
   };
 
   useEffect(() => {
@@ -189,41 +191,26 @@ export default function Header({
   return (
     <TooltipProvider>
       <header className="flex items-center gap-2 px-3 sm:px-3.5 shrink-0 h-13 bg-background border-b">
-        {/* Logo */}
-        <div className="flex items-center justify-center w-7 h-7 rounded-lg text-sm shrink-0 bg-linear-to-br from-violet-500 to-indigo-600 text-white select-none">
-          ⬡
+        <Image
+          src={dark ? '/logo-dark.png' : '/logo.png'}
+          alt="Knowledge Graph logo"
+          width={430}
+          height={148}
+          className="w-36 h-12 object-contain"
+          priority
+        />
+
+        <div className="hidden sm:flex gap-3 ml-2 shrink-0">
+          <StatBadge label="NODES" value={String(allNodes.length)} />
+          <StatBadge label="TOPICS" value={String(leafNodes.length)} />
+          <StatBadge
+            label="PROGRESS"
+            value={`${avgScore}%`}
+            valueClassName={scoreColor}
+          />
         </div>
 
-        {/* Graph name + breadcrumb */}
         <div className="flex items-center gap-1 min-w-0 flex-1 sm:flex-none sm:shrink-0">
-          {editing ? (
-            <Input
-              ref={inputRef}
-              value={nameValue}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                setNameValue(e.target.value)
-              }
-              onBlur={commitName}
-              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-                if (e.key === 'Enter') commitName();
-                if (e.key === 'Escape') {
-                  setNameValue(graphData.graphName);
-                  setEditing(false);
-                }
-              }}
-              className="h-7 w-36 sm:w-44 text-sm font-bold px-2 py-0.5"
-            />
-          ) : (
-            <button
-              onClick={() => setEditing(true)}
-              className="text-sm font-bold cursor-text text-foreground bg-transparent border-b border-dashed border-muted-foreground/40 hover:border-muted-foreground transition-colors pb-px truncate max-w-30 sm:max-w-none"
-              title="Click to rename"
-            >
-              {graphData.graphName}
-            </button>
-          )}
-
-          {/* Drill-down breadcrumb — horizontally scrollable on mobile */}
           {isDrilled && (
             <div className="flex items-center overflow-x-auto scrollbar-none max-w-35 sm:max-w-none">
               {graphRootPath.map((n, i) => (
@@ -252,17 +239,27 @@ export default function Header({
               ))}
             </div>
           )}
-        </div>
-
-        {/* Stats — hidden on xs, visible sm+ */}
-        <div className="hidden sm:flex gap-3 ml-2 shrink-0">
-          <StatBadge label="NODES" value={String(allNodes.length)} />
-          <StatBadge label="TOPICS" value={String(leafNodes.length)} />
-          <StatBadge
-            label="PROGRESS"
-            value={`${avgScore}%`}
-            valueClassName={scoreColor}
-          />
+          {editing ? (
+            <Input
+              ref={inputRef}
+              value={nameValue}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setNameValue(e.target.value)
+              }
+              onBlur={commitName}
+              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                if (e.key === 'Enter') commitName();
+                if (e.key === 'Escape') {
+                  setNameValue(graphData.graphName);
+                  setEditing(false);
+                }
+              }}
+            />
+          ) : (
+            <Button variant="ghost" onClick={() => setEditing(true)}>
+              {graphData.graphName}
+            </Button>
+          )}
         </div>
 
         {/* Compact stats for mobile */}
@@ -350,7 +347,7 @@ export default function Header({
                 className="h-8 gap-1.5"
                 onClick={onExpandLevel}
               >
-                <ChevronRight className="h-3.5 w-3.5" />
+                <ChevronUp className="h-3.5 w-3.5" />
                 Expand
               </Button>
             </TooltipTrigger>
