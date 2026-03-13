@@ -1,0 +1,322 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
+import type { Node, GraphData, Theme } from '@/types';
+import {
+  updateNode,
+  deleteNode,
+  addChild,
+  findNode,
+  setCollapsedByDepth,
+  getTreeDepth,
+} from '@/lib/graphUtils';
+import Header from './Header';
+import Sidebar from './Sidebar';
+import ContextMenu from './ContextMenu';
+import AddNodeModal from './AddNodeModal';
+import defaultData from '@/data/defaultData.json';
+
+const ForceGraph = dynamic(() => import('./ForceGraph'), { ssr: false });
+
+const STORAGE_KEY = 'progress-graph';
+const THEME_KEY = 'progress-graph-theme';
+
+export default function GraphPage() {
+  // ── Hydration-safe: start with defaults, load from localStorage in effect ──
+  const [graphData, setGraphData] = useState<GraphData>(
+    defaultData as GraphData
+  );
+  const [theme, setTheme] = useState<Theme>('light');
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    // Load persisted data after mount to avoid SSR mismatch
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) setGraphData(JSON.parse(stored) as GraphData);
+    } catch {}
+    try {
+      const t = localStorage.getItem(THEME_KEY) as Theme | null;
+      if (t === 'dark' || t === 'light') setTheme(t);
+    } catch {}
+    setMounted(true);
+  }, []);
+
+  // Apply theme to <html>
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {}
+  }, [theme]);
+
+  // Persist graph data
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(graphData));
+    } catch {}
+  }, [graphData, mounted]);
+
+  // ── Drill-down state ────────────────────────────────────────────────────────
+  // graphRootPath: array of Node IDs from true root to current drill-down root
+  const [drillPath, setDrillPath] = useState<string[]>([]);
+
+  const graphRootId =
+    drillPath.length > 0 ? drillPath[drillPath.length - 1] : graphData.root.id;
+  const graphRootNode = findNode(graphData.root, graphRootId) ?? graphData.root;
+
+  // The nodes for the breadcrumb in header: TRUE ROOT + all drilled nodes
+  const trueRoot = graphData.root;
+  const graphRootPathNodes: Node[] = [
+    trueRoot,
+    ...(drillPath
+      .filter((id) => id !== trueRoot.id)
+      .map((id) => findNode(graphData.root, id))
+      .filter(Boolean) as Node[]),
+  ];
+
+  const handleDrillDown = useCallback(
+    (nodeId: string) => {
+      if (nodeId === graphRootId) return; // already viewing this node as root
+      const node = findNode(graphData.root, nodeId);
+      if (!node?.children?.length) return;
+      setDrillPath((prev) => [...prev, nodeId]);
+      setSelectedId(null);
+    },
+    [graphData.root, graphRootId]
+  );
+
+  const handleBreadcrumbClick = useCallback(
+    (nodeId: string) => {
+      if (nodeId === graphData.root.id) {
+        // Clicking the true root always resets to top
+        setDrillPath([]);
+      } else {
+        const idx = drillPath.indexOf(nodeId);
+        if (idx === -1) {
+          setDrillPath([]);
+        } else {
+          setDrillPath((prev) => prev.slice(0, idx + 1));
+        }
+      }
+      setSelectedId(null);
+    },
+    [drillPath, graphData.root.id]
+  );
+
+  // ── Selection & hover ───────────────────────────────────────────────────────
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  // ── Context menu ────────────────────────────────────────────────────────────
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    nodeId: string;
+  } | null>(null);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [addParentId, setAddParentId] = useState<string | null>(null);
+  const [resetViewSignal, setResetViewSignal] = useState(0);
+  const [redrawSignal, setRedrawSignal] = useState(0);
+
+  const handleUpdateNode = useCallback((id: string, updates: Partial<Node>) => {
+    setGraphData((prev) => ({
+      ...prev,
+      root: updateNode(prev.root, id, updates),
+    }));
+  }, []);
+
+  const handleDeleteNode = useCallback(
+    (id: string) => {
+      const node = findNode(graphData.root, id);
+      if (!node) return;
+      if (node.children?.length) {
+        if (!confirm(`Delete "${node.name}" and all its children?`)) return;
+      }
+      setGraphData((prev) => ({ ...prev, root: deleteNode(prev.root, id) }));
+      if (selectedId === id) setSelectedId(null);
+      // If deleted node was in drill path, pop out
+      if (drillPath.includes(id)) {
+        setDrillPath((prev) => prev.slice(0, prev.indexOf(id)));
+      }
+    },
+    [graphData.root, selectedId, drillPath]
+  );
+
+  const handleAddChild = useCallback((parentId: string, child: Node) => {
+    setGraphData((prev) => ({
+      ...prev,
+      root: addChild(prev.root, parentId, child),
+    }));
+  }, []);
+
+  const handleToggleCollapse = useCallback(
+    (id: string) => {
+      const node = findNode(graphData.root, id);
+      if (!node) return;
+      handleUpdateNode(id, { collapsed: !node.collapsed });
+    },
+    [graphData.root, handleUpdateNode]
+  );
+
+  const maxTreeDepth = getTreeDepth(graphData.root);
+  const [visibleDepth, setVisibleDepth] = useState<number | null>(null);
+
+  const handleCollapseLevel = useCallback(() => {
+    const current = visibleDepth ?? maxTreeDepth;
+    const next = Math.max(1, current - 1);
+    setVisibleDepth(next);
+    setGraphData((prev) => ({
+      ...prev,
+      root: setCollapsedByDepth(prev.root, next),
+    }));
+  }, [visibleDepth, maxTreeDepth]);
+
+  const handleExpandLevel = useCallback(() => {
+    const current = visibleDepth ?? maxTreeDepth;
+    const next = Math.min(maxTreeDepth, current + 1);
+    setVisibleDepth(next);
+    setGraphData((prev) => ({
+      ...prev,
+      root: setCollapsedByDepth(prev.root, next),
+    }));
+  }, [visibleDepth, maxTreeDepth]);
+
+  const handleExport = useCallback(() => {
+    const blob = new Blob([JSON.stringify(graphData, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${graphData.graphName}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [graphData]);
+
+  const handleImport = useCallback((data: GraphData) => {
+    setGraphData(data);
+    setSelectedId(null);
+    setDrillPath([]);
+  }, []);
+
+  const handleContextMenu = useCallback((e: MouseEvent, nodeId: string) => {
+    e.preventDefault();
+    setContextMenu({ x: e.clientX, y: e.clientY, nodeId });
+  }, []);
+
+  const handleOpenAddModal = useCallback(
+    (parentId?: string) => {
+      setAddParentId(parentId ?? graphRootId);
+      setShowAddModal(true);
+      setContextMenu(null);
+    },
+    [graphRootId]
+  );
+
+  const contextNode = contextMenu
+    ? findNode(graphData.root, contextMenu.nodeId)
+    : null;
+
+  if (!mounted) {
+    // Render a blank shell during SSR / before hydration
+    return (
+      <div
+        className="flex flex-col h-screen"
+        style={{ background: '#f0f2f7' }}
+      />
+    );
+  }
+
+  const dark = theme === 'dark';
+
+  return (
+    <div className="flex flex-col h-screen overflow-hidden">
+      <Header
+        graphData={graphData}
+        graphRootPath={graphRootPathNodes}
+        isDrilled={drillPath.length > 0}
+        theme={theme}
+        onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onRenameGraph={(name) =>
+          setGraphData((prev) => ({ ...prev, graphName: name }))
+        }
+        onResetView={() => setResetViewSignal((s) => s + 1)}
+        onRedrawLayout={() => setRedrawSignal((s) => s + 1)}
+        onCollapseLevel={handleCollapseLevel}
+        onExpandLevel={handleExpandLevel}
+        onExport={handleExport}
+        onImport={handleImport}
+        onAddNode={() => handleOpenAddModal(graphRootId)}
+        onBreadcrumbClick={handleBreadcrumbClick}
+      />
+
+      <div
+        className="flex flex-1 overflow-hidden"
+        onClick={() => {
+          if (contextMenu) setContextMenu(null);
+        }}
+      >
+        <ForceGraph
+          root={graphRootNode}
+          selectedId={selectedId}
+          hoveredId={hoveredId}
+          onSelectNode={(id) =>
+            setSelectedId((prev) => (prev === id ? null : id))
+          }
+          onHoverNode={setHoveredId}
+          onContextMenu={handleContextMenu}
+          onDrillDown={handleDrillDown}
+          resetViewSignal={resetViewSignal}
+          redrawSignal={redrawSignal}
+          dark={dark}
+        />
+
+        <Sidebar
+          selectedId={selectedId}
+          root={graphData.root}
+          onUpdateNode={handleUpdateNode}
+          onSelectNode={setSelectedId}
+          dark={dark}
+        />
+      </div>
+
+      {/* Context Menu */}
+      {contextMenu && contextNode && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          nodeId={contextMenu.nodeId}
+          isCollapsed={contextNode.collapsed}
+          hasChildren={!!contextNode.children?.length}
+          isRoot={contextMenu.nodeId === graphRootId}
+          onClose={() => setContextMenu(null)}
+          onAddChild={(id) => handleOpenAddModal(id)}
+          onEdit={(id) => {
+            setSelectedId(id);
+            setContextMenu(null);
+          }}
+          onToggleCollapse={(id) => {
+            handleToggleCollapse(id);
+            setContextMenu(null);
+          }}
+          onDelete={(id) => {
+            handleDeleteNode(id);
+            setContextMenu(null);
+          }}
+        />
+      )}
+
+      <AddNodeModal
+        open={showAddModal}
+        root={graphData.root}
+        defaultParentId={addParentId}
+        onAdd={handleAddChild}
+        onClose={() => setShowAddModal(false)}
+      />
+    </div>
+  );
+}
