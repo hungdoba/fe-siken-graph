@@ -11,6 +11,8 @@ import {
   setCollapsedByDepth,
   getTreeDepth,
 } from '@/lib/graphUtils';
+import { initSync, pullSync, pushSync } from '@/lib/syncApi';
+import { normalizeSyncCode } from '@/lib/syncCode';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import ContextMenu from './ContextMenu';
@@ -21,6 +23,10 @@ const ForceGraph = dynamic(() => import('./ForceGraph'), { ssr: false });
 
 const STORAGE_KEY = 'progress-graph';
 const THEME_KEY = 'progress-graph-theme';
+const SYNC_CODE_KEY = 'progress-graph-sync-code';
+const LOCAL_UPDATED_AT_KEY = 'progress-graph-updated-at';
+
+type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 
 export default function GraphPage() {
   // ── Hydration-safe: start with defaults, load from localStorage in effect ──
@@ -29,6 +35,10 @@ export default function GraphPage() {
   );
   const [theme, setTheme] = useState<Theme>('light');
   const [mounted, setMounted] = useState(false);
+  const [syncCode, setSyncCode] = useState<string | null>(null);
+  const [syncReady, setSyncReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('off');
+  const [localUpdatedAt, setLocalUpdatedAt] = useState(Date.now());
 
   useEffect(() => {
     // Load persisted data after mount to avoid SSR mismatch
@@ -39,6 +49,14 @@ export default function GraphPage() {
     try {
       const t = localStorage.getItem(THEME_KEY) as Theme | null;
       if (t === 'dark' || t === 'light') setTheme(t);
+    } catch {}
+    try {
+      const storedSyncCode = localStorage.getItem(SYNC_CODE_KEY);
+      if (storedSyncCode) setSyncCode(normalizeSyncCode(storedSyncCode));
+    } catch {}
+    try {
+      const ts = Number(localStorage.getItem(LOCAL_UPDATED_AT_KEY));
+      if (Number.isFinite(ts) && ts > 0) setLocalUpdatedAt(ts);
     } catch {}
     setMounted(true);
   }, []);
@@ -57,8 +75,129 @@ export default function GraphPage() {
     if (!mounted) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(graphData));
+      const now = Date.now();
+      localStorage.setItem(LOCAL_UPDATED_AT_KEY, String(now));
+      setLocalUpdatedAt(now);
     } catch {}
   }, [graphData, mounted]);
+
+  // Reconcile local and cloud once when a sync code is present.
+  useEffect(() => {
+    if (!mounted || !syncCode) return;
+    const code = syncCode;
+
+    let cancelled = false;
+
+    async function reconcile() {
+      setSyncStatus('syncing');
+      try {
+        const remote = await pullSync(code);
+        if (cancelled) return;
+
+        const remoteUpdated = Date.parse(remote.updatedAt);
+        if (remoteUpdated > localUpdatedAt) {
+          setGraphData(remote.graphData);
+        } else {
+          await pushSync(code, graphData);
+          if (cancelled) return;
+        }
+
+        setSyncReady(true);
+        setSyncStatus('synced');
+      } catch {
+        if (cancelled) return;
+        setSyncReady(false);
+        setSyncStatus('error');
+      }
+    }
+
+    reconcile();
+
+    return () => {
+      cancelled = true;
+    };
+    // Only run once per code change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mounted, syncCode]);
+
+  // Auto-push local changes to cloud with debounce.
+  useEffect(() => {
+    if (!mounted || !syncCode || !syncReady) return;
+    const code = syncCode;
+
+    const timer = window.setTimeout(async () => {
+      setSyncStatus('syncing');
+      try {
+        await pushSync(code, graphData);
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('error');
+      }
+    }, 1500);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [graphData, mounted, syncCode, syncReady]);
+
+  const handleEnableSync = useCallback(async () => {
+    try {
+      setSyncStatus('syncing');
+      const created = await initSync(graphData);
+      const code = normalizeSyncCode(created.syncCode);
+      localStorage.setItem(SYNC_CODE_KEY, code);
+      setSyncCode(code);
+      setSyncReady(true);
+      setSyncStatus('synced');
+      alert(`Sync enabled. Your code: ${code}`);
+    } catch (err) {
+      setSyncStatus('error');
+      alert(err instanceof Error ? err.message : 'Failed to enable sync.');
+    }
+  }, [graphData]);
+
+  const handleLinkSyncCode = useCallback(async () => {
+    const input = prompt('Enter sync code');
+    if (!input) return;
+
+    const code = normalizeSyncCode(input);
+    if (!code) {
+      alert('Invalid sync code.');
+      return;
+    }
+
+    try {
+      setSyncStatus('syncing');
+      const remote = await pullSync(code);
+      localStorage.setItem(SYNC_CODE_KEY, code);
+      setSyncCode(code);
+      setGraphData(remote.graphData);
+      setSyncReady(true);
+      setSyncStatus('synced');
+    } catch (err) {
+      setSyncStatus('error');
+      alert(err instanceof Error ? err.message : 'Failed to link sync code.');
+    }
+  }, []);
+
+  const handleSyncNow = useCallback(async () => {
+    if (!syncCode) return;
+    try {
+      setSyncStatus('syncing');
+      await pushSync(syncCode, graphData);
+      setSyncStatus('synced');
+    } catch (err) {
+      setSyncStatus('error');
+      alert(err instanceof Error ? err.message : 'Failed to sync now.');
+    }
+  }, [syncCode, graphData]);
+
+  const handleDisableSync = useCallback(() => {
+    localStorage.removeItem(SYNC_CODE_KEY);
+    setSyncCode(null);
+    setSyncReady(false);
+    setSyncStatus('off');
+  }, []);
 
   // ── Drill-down state ────────────────────────────────────────────────────────
   // graphRootPath: array of Node IDs from true root to current drill-down root
@@ -252,6 +391,12 @@ export default function GraphPage() {
         onImport={handleImport}
         onAddNode={() => handleOpenAddModal(graphRootId)}
         onBreadcrumbClick={handleBreadcrumbClick}
+        syncCode={syncCode}
+        syncStatus={syncStatus}
+        onEnableSync={handleEnableSync}
+        onLinkSyncCode={handleLinkSyncCode}
+        onSyncNow={handleSyncNow}
+        onDisableSync={handleDisableSync}
       />
 
       <div

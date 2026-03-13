@@ -33,7 +33,12 @@ import {
   Moon,
   Home,
   Menu,
+  Cloud,
+  Link2,
+  Unlink,
 } from 'lucide-react';
+
+type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 
 interface HeaderProps {
   graphData: GraphData;
@@ -50,6 +55,12 @@ interface HeaderProps {
   onImport: (data: GraphData) => void;
   onAddNode: () => void;
   onBreadcrumbClick: (nodeId: string) => void;
+  syncCode: string | null;
+  syncStatus: SyncStatus;
+  onEnableSync: () => void;
+  onLinkSyncCode: () => void;
+  onSyncNow: () => void;
+  onDisableSync: () => void;
 }
 
 export default function Header({
@@ -67,6 +78,12 @@ export default function Header({
   onImport,
   onAddNode,
   onBreadcrumbClick,
+  syncCode,
+  syncStatus,
+  onEnableSync,
+  onLinkSyncCode,
+  onSyncNow,
+  onDisableSync,
 }: HeaderProps) {
   const [editing, setEditing] = useState(false);
   const [nameValue, setNameValue] = useState(graphData.graphName);
@@ -127,6 +144,15 @@ export default function Header({
     action();
     setSheetOpen(false);
   };
+
+  const syncStatusLabel =
+    syncStatus === 'syncing'
+      ? 'Syncing'
+      : syncStatus === 'synced'
+      ? 'Synced'
+      : syncStatus === 'error'
+      ? 'Sync error'
+      : 'Not synced';
 
   return (
     <TooltipProvider>
@@ -331,6 +357,55 @@ export default function Header({
             <TooltipContent>Import from JSON</TooltipContent>
           </Tooltip>
 
+          <Separator orientation="vertical" className="h-5" />
+
+          {!syncCode ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                onClick={onEnableSync}
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                Enable Sync
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                onClick={onLinkSyncCode}
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                Link Code
+              </Button>
+            </>
+          ) : (
+            <>
+              <div className="px-2 py-1 rounded-md bg-muted text-xs font-mono text-foreground/80">
+                {syncCode} • {syncStatusLabel}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                onClick={onSyncNow}
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                Sync Now
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                onClick={onDisableSync}
+              >
+                <Unlink className="h-3.5 w-3.5" />
+                Unlink
+              </Button>
+            </>
+          )}
+
           <Button
             size="sm"
             className="h-8 gap-1.5 bg-linear-to-r from-violet-500 to-indigo-600 hover:from-violet-600 hover:to-indigo-700 text-white border-0"
@@ -430,6 +505,38 @@ export default function Header({
                     fileRef.current?.click();
                   }}
                 />
+
+                <SectionLabel>Sync</SectionLabel>
+                {!syncCode ? (
+                  <>
+                    <SheetButton
+                      icon={<Cloud className="h-4 w-4" />}
+                      label="Enable cloud sync"
+                      onClick={() => handleSheetAction(onEnableSync)}
+                    />
+                    <SheetButton
+                      icon={<Link2 className="h-4 w-4" />}
+                      label="Link sync code"
+                      onClick={() => handleSheetAction(onLinkSyncCode)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <p className="px-2 py-1 text-xs text-muted-foreground font-mono">
+                      {syncCode} • {syncStatusLabel}
+                    </p>
+                    <SheetButton
+                      icon={<Cloud className="h-4 w-4" />}
+                      label="Sync now"
+                      onClick={() => handleSheetAction(onSyncNow)}
+                    />
+                    <SheetButton
+                      icon={<Unlink className="h-4 w-4" />}
+                      label="Unlink code"
+                      onClick={() => handleSheetAction(onDisableSync)}
+                    />
+                  </>
+                )}
               </div>
             </SheetContent>
           </Sheet>
