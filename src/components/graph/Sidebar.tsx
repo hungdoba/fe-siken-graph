@@ -299,7 +299,7 @@ function QuestionPanel({
                           }
                           className={`w-full text-left rounded-md border px-3 py-2 transition-colors ${
                             active
-                              ? 'border-accent bg-app'
+                              ? 'border-[#A3E2AD] bg-[#A3E2AD]/30 shadow-[0_0_0_1px_rgba(163,226,173,0.3),0_8px_24px_-12px_rgba(163,226,173,0.7)]'
                               : 'border-line bg-surface-2 hover:bg-app'
                           }`}
                         >
