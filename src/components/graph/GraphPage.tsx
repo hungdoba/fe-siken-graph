@@ -35,11 +35,37 @@ const THEME_KEY = 'progress-graph-theme';
 const SYNC_CODE_KEY = 'progress-graph-sync-code';
 const LOCAL_UPDATED_AT_KEY = 'progress-graph-updated-at';
 const QUESTION_ANSWERS_KEY = 'progress-graph-question-answers';
+const COLLAPSED_STATE_KEY = 'progress-graph-collapsed-state';
 
 type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 
 const FE_BUNDLE = buildFeSikenBundle(feSikenData);
 const FE_GRAPH_DEFAULT = FE_BUNDLE.graphData;
+
+function collectCollapsedState(node: Node, acc: Record<string, boolean>) {
+  acc[node.id] = node.collapsed;
+  if (!node.children) return;
+  for (const child of node.children) {
+    collectCollapsedState(child, acc);
+  }
+}
+
+function applyCollapsedState(
+  node: Node,
+  collapsedById: Record<string, boolean>
+): Node {
+  const hasOverride = Object.prototype.hasOwnProperty.call(
+    collapsedById,
+    node.id
+  );
+  return {
+    ...node,
+    collapsed: hasOverride ? collapsedById[node.id] : node.collapsed,
+    children: node.children
+      ? node.children.map((child) => applyCollapsedState(child, collapsedById))
+      : undefined,
+  };
+}
 
 export default function GraphPage() {
   // ── Hydration-safe: start with defaults, load from localStorage in effect ──
@@ -54,16 +80,53 @@ export default function GraphPage() {
 
   useEffect(() => {
     // Load persisted data after mount to avoid SSR mismatch
+    let collapsedById: Record<string, boolean> | null = null;
+
+    try {
+      const rawCollapsed = localStorage.getItem(COLLAPSED_STATE_KEY);
+      if (rawCollapsed) {
+        const parsed = JSON.parse(rawCollapsed) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          collapsedById = parsed as Record<string, boolean>;
+        }
+      }
+    } catch {}
+
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored) as unknown;
         if (isFeSikenGraphData(parsed)) {
-          setGraphData(parsed);
+          const restored =
+            collapsedById !== null
+              ? {
+                  ...(parsed as GraphData),
+                  root: applyCollapsedState(
+                    (parsed as GraphData).root,
+                    collapsedById
+                  ),
+                }
+              : (parsed as GraphData);
+          setGraphData(restored);
         } else {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(FE_GRAPH_DEFAULT));
-          setGraphData(FE_GRAPH_DEFAULT);
+          const fallback =
+            collapsedById !== null
+              ? {
+                  ...FE_GRAPH_DEFAULT,
+                  root: applyCollapsedState(
+                    FE_GRAPH_DEFAULT.root,
+                    collapsedById
+                  ),
+                }
+              : FE_GRAPH_DEFAULT;
+          setGraphData(fallback);
         }
+      } else if (collapsedById !== null) {
+        setGraphData((prev) => ({
+          ...prev,
+          root: applyCollapsedState(prev.root, collapsedById!),
+        }));
       }
     } catch {}
     try {
@@ -104,6 +167,9 @@ export default function GraphPage() {
     if (!mounted) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(graphData));
+      const collapsedById: Record<string, boolean> = {};
+      collectCollapsedState(graphData.root, collapsedById);
+      localStorage.setItem(COLLAPSED_STATE_KEY, JSON.stringify(collapsedById));
       const now = Date.now();
       localStorage.setItem(LOCAL_UPDATED_AT_KEY, String(now));
       setLocalUpdatedAt(now);
