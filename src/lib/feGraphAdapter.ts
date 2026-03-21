@@ -150,7 +150,7 @@ function toSubcategoryNode(
     }`,
     subcategory.subcategory,
     typeNodes,
-    { collapsed: false }
+    { collapsed: true }
   );
 }
 
