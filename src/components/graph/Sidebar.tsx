@@ -1,16 +1,24 @@
-"use client";
+'use client';
 
-import { useState, useEffect } from "react";
-import type { Node } from "@/types";
-import { computeScore, scoreColorHex, findNode } from "@/lib/graphUtils";
-import { Slider } from "@/components/ui/slider";
-import { Textarea } from "../ui/textarea";
+import { useState, useEffect } from 'react';
+import type {
+  Node,
+  QuestionAnswerMap,
+  QuestionBank,
+  QuestionItem,
+} from '@/types';
+import { computeScore, scoreColorHex, findNode } from '@/lib/graphUtils';
+import { Slider } from '@/components/ui/slider';
+import { Textarea } from '../ui/textarea';
 
 interface SidebarProps {
   selectedId: string | null;
   root: Node;
   onUpdateNode: (id: string, updates: Partial<Node>) => void;
   onSelectNode: (id: string) => void;
+  questionBank: QuestionBank;
+  questionAnswers: QuestionAnswerMap;
+  onSetQuestionAnswer: (questionId: string, answer: string) => void;
   dark: boolean;
 }
 
@@ -19,12 +27,14 @@ export default function Sidebar({
   root,
   onUpdateNode,
   onSelectNode,
+  questionBank,
+  questionAnswers,
+  onSetQuestionAnswer,
   dark,
 }: SidebarProps) {
   const selected = selectedId ? findNode(root, selectedId) : null;
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // When selection changes, collapse the sheet so the peek strip becomes visible
   useEffect(() => {
     setMobileOpen(false);
   }, [selectedId]);
@@ -32,26 +42,34 @@ export default function Sidebar({
   const score = selected ? computeScore(selected) : 0;
   const color = scoreColorHex(score, dark);
   const pct = Math.round(score * 100);
+  const selectedQuestions = selected ? questionBank[selected.id] ?? [] : [];
+  const showQuestionMode = !!selected && selectedQuestions.length > 0;
 
   return (
     <>
-      {/* ── Desktop: right sidebar (unchanged) ─────────────────────────── */}
       <aside className="hidden md:flex flex-col shrink-0 overflow-hidden w-80 bg-surface border-l border-line shadow-lg">
         {selected ? (
-          <NodeDetail
-            node={selected}
-            onUpdate={(u) => onUpdateNode(selected.id, u)}
-            onSelectNode={onSelectNode}
-            dark={dark}
-          />
+          showQuestionMode ? (
+            <QuestionPanel
+              node={selected}
+              questions={selectedQuestions}
+              answers={questionAnswers}
+              onSetAnswer={onSetQuestionAnswer}
+            />
+          ) : (
+            <NodeDetail
+              node={selected}
+              onUpdate={(u) => onUpdateNode(selected.id, u)}
+              onSelectNode={onSelectNode}
+              dark={dark}
+            />
+          )
         ) : (
           <EmptyState />
         )}
       </aside>
 
-      {/* ── Mobile: peek strip + bottom sheet ──────────────────────────── */}
       <div className="md:hidden">
-        {/* Backdrop (only when sheet is fully open) */}
         {mobileOpen && (
           <div
             className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px]"
@@ -59,20 +77,17 @@ export default function Sidebar({
           />
         )}
 
-        {/* Sheet — slides up from peek strip to full height */}
         <div
           className="fixed bottom-0 left-0 right-0 z-40 rounded-t-2xl bg-surface border-t border-line shadow-2xl transition-transform duration-300 ease-in-out"
           style={{
-            maxHeight: "78vh",
-            // peek strip is always visible when a node is selected; hidden when nothing selected
+            maxHeight: '78vh',
             transform: mobileOpen
-              ? "translateY(0)"
+              ? 'translateY(0)'
               : selected
-                ? "translateY(calc(100% - 56px))"
-                : "translateY(100%)",
+              ? 'translateY(calc(100% - 56px))'
+              : 'translateY(100%)',
           }}
         >
-          {/* Peek strip / drag handle — always tappable to toggle */}
           <div
             className="flex items-center gap-3 px-4 cursor-pointer select-none"
             style={{ height: 56 }}
@@ -86,10 +101,7 @@ export default function Sidebar({
                     style={{ background: color }}
                   />
                   <span className="text-sm font-semibold truncate text-ink">
-                    {selected.name
-                      .replace(/^\d+-\d+_/, "")
-                      .replace(/^\d+\.\d*_?/, "")
-                      .replace(/^\d+_/, "") || selected.name}
+                    {cleanNodeName(selected.name)}
                   </span>
                   <span
                     className="text-xs font-bold shrink-0"
@@ -102,11 +114,10 @@ export default function Sidebar({
                 <span className="text-xs text-ink-3">No node selected</span>
               )}
             </div>
-            {/* Chevron indicator */}
             <svg
               className="shrink-0 text-ink-3 transition-transform duration-300"
               style={{
-                transform: mobileOpen ? "rotate(180deg)" : "rotate(0deg)",
+                transform: mobileOpen ? 'rotate(180deg)' : 'rotate(0deg)',
               }}
               width="16"
               height="16"
@@ -123,18 +134,26 @@ export default function Sidebar({
             </svg>
           </div>
 
-          {/* Scrollable content */}
           <div
             className="overflow-y-auto border-t border-line"
-            style={{ maxHeight: "calc(78vh - 56px)" }}
+            style={{ maxHeight: 'calc(78vh - 56px)' }}
           >
             {selected ? (
-              <NodeDetail
-                node={selected}
-                onUpdate={(u) => onUpdateNode(selected.id, u)}
-                onSelectNode={onSelectNode}
-                dark={dark}
-              />
+              showQuestionMode ? (
+                <QuestionPanel
+                  node={selected}
+                  questions={selectedQuestions}
+                  answers={questionAnswers}
+                  onSetAnswer={onSetQuestionAnswer}
+                />
+              ) : (
+                <NodeDetail
+                  node={selected}
+                  onUpdate={(u) => onUpdateNode(selected.id, u)}
+                  onSelectNode={onSelectNode}
+                  dark={dark}
+                />
+              )
             ) : (
               <EmptyState />
             )}
@@ -142,6 +161,197 @@ export default function Sidebar({
         </div>
       </div>
     </>
+  );
+}
+
+function QuestionPanel({
+  node,
+  questions,
+  answers,
+  onSetAnswer,
+}: {
+  node: Node;
+  questions: QuestionItem[];
+  answers: QuestionAnswerMap;
+  onSetAnswer: (questionId: string, answer: string) => void;
+}) {
+  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(
+    null
+  );
+  const [showExplanation, setShowExplanation] = useState(false);
+
+  useEffect(() => {
+    setSelectedQuestionId(null);
+    setShowExplanation(false);
+  }, [node.id]);
+
+  const selectedQuestion =
+    questions.find((q) => q.id === selectedQuestionId) ?? null;
+  const answeredCount = questions.filter((q) => !!answers[q.id]).length;
+
+  if (!selectedQuestion) {
+    return (
+      <div className="flex flex-col h-full overflow-hidden">
+        <div className="px-4 py-3 shrink-0 border-b border-line bg-surface-2">
+          <div className="text-[9px] tracking-widest text-ink-3 mb-1">
+            QUESTION SET
+          </div>
+          <div className="text-sm font-semibold text-ink truncate">
+            {node.name}
+          </div>
+          <div className="text-[11px] text-ink-2 mt-1">
+            {answeredCount} / {questions.length} answered
+          </div>
+        </div>
+
+        <div className="p-3.5 flex flex-col gap-2 overflow-auto flex-1">
+          {questions.map((question, idx) => {
+            const picked = answers[question.id];
+            return (
+              <button
+                key={question.id}
+                onClick={() => setSelectedQuestionId(question.id)}
+                className="w-full text-left rounded-md border border-line bg-surface-2 hover:bg-app px-3 py-2"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-ink-3 shrink-0">
+                    Q{idx + 1}
+                  </span>
+                  <span className="text-[11px] text-ink-2 truncate">
+                    {question.title}
+                  </span>
+                </div>
+                {picked && (
+                  <div className="text-[10px] mt-1 text-ink-3">
+                    Selected: {picked}
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  const selectedAnswer = answers[selectedQuestion.id];
+  const isCorrect =
+    !!selectedAnswer &&
+    !!selectedQuestion.answer &&
+    selectedAnswer.trim() === selectedQuestion.answer.trim();
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <div className="px-4 py-3 shrink-0 border-b border-line bg-surface-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            onClick={() => {
+              setSelectedQuestionId(null);
+              setShowExplanation(false);
+            }}
+            className="text-[10px] text-ink-3 hover:text-ink"
+          >
+            Back to list
+          </button>
+          <button
+            onClick={() => setShowExplanation((v) => !v)}
+            className="text-[10px] text-ink-3 hover:text-ink"
+          >
+            {showExplanation ? 'Hide explanation' : 'Show explanation'}
+          </button>
+        </div>
+        <div className="text-[11px] font-semibold text-ink mt-2">
+          {selectedQuestion.title}
+        </div>
+        {selectedQuestion.source && (
+          <div className="text-[10px] text-ink-3 mt-1">
+            {selectedQuestion.source}
+          </div>
+        )}
+      </div>
+
+      <div className="p-3.5 flex flex-col gap-3 overflow-auto flex-1">
+        {selectedQuestion.questionText && (
+          <p className="text-[12px] leading-relaxed text-ink-2 whitespace-pre-wrap">
+            {selectedQuestion.questionText}
+          </p>
+        )}
+
+        {selectedQuestion.questionImages.map((src) => (
+          <img
+            key={src}
+            src={src}
+            alt="Question"
+            className="w-full rounded border border-line bg-surface"
+            loading="lazy"
+          />
+        ))}
+
+        <div className="flex flex-col gap-2">
+          {selectedQuestion.choices.map((choice) => {
+            const active = selectedAnswer === choice.label;
+            return (
+              <button
+                key={`${selectedQuestion.id}-${choice.label}`}
+                onClick={() => onSetAnswer(selectedQuestion.id, choice.label)}
+                className={`w-full text-left rounded-md border px-3 py-2 transition-colors ${
+                  active
+                    ? 'border-accent bg-app'
+                    : 'border-line bg-surface-2 hover:bg-app'
+                }`}
+              >
+                <div className="text-[11px] font-semibold text-ink">
+                  {choice.label}
+                  {choice.text ? `: ${choice.text}` : ''}
+                </div>
+                {choice.img && (
+                  <img
+                    src={normalizeImagePath(choice.img)}
+                    alt={`Choice ${choice.label}`}
+                    className="mt-2 w-full rounded border border-line bg-surface"
+                    loading="lazy"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {showExplanation && (
+          <div className="rounded-md border border-line bg-surface-2 p-3">
+            <div className="text-[10px] tracking-widest text-ink-3 mb-1">
+              RESULT
+            </div>
+            <div className="text-[11px] text-ink-2 mb-2">
+              {selectedAnswer
+                ? isCorrect
+                  ? 'Correct'
+                  : 'Incorrect'
+                : 'Select an answer first'}
+            </div>
+            {selectedQuestion.answer && (
+              <div className="text-[11px] text-ink-2 mb-2">
+                Correct answer: {selectedQuestion.answer}
+              </div>
+            )}
+            {selectedQuestion.explanation && (
+              <p className="text-[11px] leading-relaxed text-ink-2 whitespace-pre-wrap">
+                {selectedQuestion.explanation}
+              </p>
+            )}
+            {selectedQuestion.explanationImages.map((src) => (
+              <img
+                key={src}
+                src={src}
+                alt="Explanation"
+                className="mt-2 w-full rounded border border-line bg-surface"
+                loading="lazy"
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -160,14 +370,14 @@ function NodeDetail({
   const [current, setCurrent] = useState(node.current);
   const [total, setTotal] = useState(node.total);
   const [totalInput, setTotalInput] = useState(String(node.total));
-  const [note, setNote] = useState(node.note ?? "");
+  const [note, setNote] = useState(node.note ?? '');
 
   useEffect(() => {
     setName(node.name);
     setCurrent(node.current);
     setTotal(node.total);
     setTotalInput(String(node.total));
-    setNote(node.note ?? "");
+    setNote(node.note ?? '');
   }, [node.id, node.name, node.current, node.total, node.note]);
 
   const score = computeScore(node);
@@ -196,7 +406,7 @@ function NodeDetail({
   };
 
   const commitNote = () => {
-    if (note !== (node.note ?? "")) onUpdate({ note });
+    if (note !== (node.note ?? '')) onUpdate({ note });
   };
 
   return (
@@ -231,7 +441,7 @@ function NodeDetail({
             onChange={(e) => setName(e.target.value)}
             onBlur={commitName}
             onKeyDown={(e) => {
-              if (e.key === "Enter") commitName();
+              if (e.key === 'Enter') commitName();
             }}
             className="w-full rounded-md px-2.5 py-1.5 text-xs outline-none transition-colors bg-surface-2 border border-line focus:border-accent text-ink"
           />
@@ -247,7 +457,7 @@ function NodeDetail({
                 onChange={(e) => setTotalInput(e.target.value)}
                 onBlur={commitTotal}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") commitTotal();
+                  if (e.key === 'Enter') commitTotal();
                 }}
                 className="w-full rounded-md px-2.5 py-1.5 text-xs outline-none transition-colors bg-surface-2 border border-line text-ink"
               />
@@ -289,7 +499,6 @@ function NodeDetail({
           />
         </Field>
 
-        {/* Children list */}
         {hasChildren && node.children && (
           <div>
             <div className="text-[9px] tracking-widest mb-2 text-ink-3">
@@ -312,9 +521,7 @@ function NodeDetail({
                       style={{ background: cColor }}
                     />
                     <span className="flex-1 text-[11px] truncate text-ink-2 font-mono">
-                      {child.name
-                        .replace(/^\d+-\d+_/, "")
-                        .replace(/^\d+\.\d*_?/, "") || child.name}
+                      {cleanNodeName(child.name) || child.name}
                     </span>
                     <span
                       className="text-[11px] font-semibold shrink-0"
@@ -354,12 +561,12 @@ function ScoreRing({
   const y = cy - r * Math.cos(angle);
   const arcPath =
     score === 0
-      ? ""
+      ? ''
       : score >= 1
-        ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.001} ${cy - r}`
-        : `M ${cx} ${cy - r} A ${r} ${r} 0 ${
-            angle > Math.PI ? 1 : 0
-          } 1 ${x} ${y}`;
+      ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.001} ${cy - r}`
+      : `M ${cx} ${cy - r} A ${r} ${r} 0 ${
+          angle > Math.PI ? 1 : 0
+        } 1 ${x} ${y}`;
   return (
     <svg width={size} height={size} className="shrink-0">
       <circle
@@ -399,11 +606,11 @@ function EmptyState() {
         </div>
         <div className="flex flex-col gap-1.5">
           {[
-            { label: "Not started", range: "0%", v: "var(--color-none)" },
-            { label: "Beginner", range: "1–39%", v: "var(--color-low)" },
-            { label: "Developing", range: "40–69%", v: "var(--color-mid)" },
-            { label: "Proficient", range: "70–89%", v: "var(--color-good)" },
-            { label: "Mastered", range: "90–100%", v: "var(--color-full)" },
+            { label: 'Not started', range: '0%', v: 'var(--color-none)' },
+            { label: 'Beginner', range: '1–39%', v: 'var(--color-low)' },
+            { label: 'Developing', range: '40–69%', v: 'var(--color-mid)' },
+            { label: 'Proficient', range: '70–89%', v: 'var(--color-good)' },
+            { label: 'Mastered', range: '90–100%', v: 'var(--color-full)' },
           ].map(({ label, range, v }) => (
             <div key={label} className="flex items-center gap-2">
               <div
@@ -420,12 +627,12 @@ function EmptyState() {
       <div>
         <div className="text-[9px] tracking-widest mb-2.5 text-ink-3">TIPS</div>
         {[
-          "Click to select a node",
-          "Double-click to drill into children",
-          "Right-click for context menu",
-          "Hover to highlight full subtree",
-          "Drag nodes to reposition",
-          "Scroll to zoom · drag to pan",
+          'Click to select a node',
+          'Double-click to drill into children',
+          'Right-click for context menu',
+          'Hover to highlight full subtree',
+          'Drag nodes to reposition',
+          'Scroll to zoom · drag to pan',
         ].map((tip) => (
           <div key={tip} className="flex gap-1.5 text-[11px] leading-7">
             <span className="text-ink-3">›</span>
@@ -450,4 +657,16 @@ function Field({
       {children}
     </div>
   );
+}
+
+function cleanNodeName(name: string): string {
+  return name
+    .replace(/^(\d+-)+\d+_/, '')
+    .replace(/^\d+\.\d*_?/, '')
+    .replace(/^\d+_/, '');
+}
+
+function normalizeImagePath(path: string): string {
+  const normalized = path.replace(/\\/g, '/');
+  return normalized.startsWith('/') ? normalized : `/${normalized}`;
 }

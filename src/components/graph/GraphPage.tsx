@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import type { Node, GraphData, Theme } from '@/types';
+import type { Node, GraphData, Theme, QuestionAnswerMap } from '@/types';
 import {
   updateNode,
   deleteNode,
@@ -13,11 +13,12 @@ import {
 } from '@/lib/graphUtils';
 import { initSync, pullSync, pushSync } from '@/lib/syncApi';
 import { normalizeSyncCode } from '@/lib/syncCode';
+import { buildFeSikenBundle, isFeSikenGraphData } from '@/lib/feGraphAdapter';
 import Header from './Header';
-import Sidebar from './Sidebar';
+import Sidebar from '@/components/graph/Sidebar';
 import ContextMenu from './ContextMenu';
 import AddNodeModal from './AddNodeModal';
-import defaultData from '@/data/defaultData.json';
+import feSikenData from '@/data/fe_siken_full.json';
 
 const ForceGraph = dynamic(() => import('./ForceGraph'), { ssr: false });
 
@@ -25,26 +26,37 @@ const STORAGE_KEY = 'progress-graph';
 const THEME_KEY = 'progress-graph-theme';
 const SYNC_CODE_KEY = 'progress-graph-sync-code';
 const LOCAL_UPDATED_AT_KEY = 'progress-graph-updated-at';
+const QUESTION_ANSWERS_KEY = 'progress-graph-question-answers';
 
 type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 
+const FE_BUNDLE = buildFeSikenBundle(feSikenData);
+const FE_GRAPH_DEFAULT = FE_BUNDLE.graphData;
+
 export default function GraphPage() {
   // ── Hydration-safe: start with defaults, load from localStorage in effect ──
-  const [graphData, setGraphData] = useState<GraphData>(
-    defaultData as GraphData
-  );
+  const [graphData, setGraphData] = useState<GraphData>(FE_GRAPH_DEFAULT);
   const [theme, setTheme] = useState<Theme>('light');
   const [mounted, setMounted] = useState(false);
   const [syncCode, setSyncCode] = useState<string | null>(null);
   const [syncReady, setSyncReady] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('off');
   const [localUpdatedAt, setLocalUpdatedAt] = useState(Date.now());
+  const [questionAnswers, setQuestionAnswers] = useState<QuestionAnswerMap>({});
 
   useEffect(() => {
     // Load persisted data after mount to avoid SSR mismatch
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) setGraphData(JSON.parse(stored) as GraphData);
+      if (stored) {
+        const parsed = JSON.parse(stored) as unknown;
+        if (isFeSikenGraphData(parsed)) {
+          setGraphData(parsed);
+        } else {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(FE_GRAPH_DEFAULT));
+          setGraphData(FE_GRAPH_DEFAULT);
+        }
+      }
     } catch {}
     try {
       const t = localStorage.getItem(THEME_KEY) as Theme | null;
@@ -57,6 +69,15 @@ export default function GraphPage() {
     try {
       const ts = Number(localStorage.getItem(LOCAL_UPDATED_AT_KEY));
       if (Number.isFinite(ts) && ts > 0) setLocalUpdatedAt(ts);
+    } catch {}
+    try {
+      const rawAnswers = localStorage.getItem(QUESTION_ANSWERS_KEY);
+      if (rawAnswers) {
+        const parsed = JSON.parse(rawAnswers) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          setQuestionAnswers(parsed as QuestionAnswerMap);
+        }
+      }
     } catch {}
     setMounted(true);
   }, []);
@@ -80,6 +101,16 @@ export default function GraphPage() {
       setLocalUpdatedAt(now);
     } catch {}
   }, [graphData, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem(
+        QUESTION_ANSWERS_KEY,
+        JSON.stringify(questionAnswers)
+      );
+    } catch {}
+  }, [questionAnswers, mounted]);
 
   // Reconcile local and cloud once when a sync code is present.
   useEffect(() => {
@@ -425,6 +456,11 @@ export default function GraphPage() {
           root={graphData.root}
           onUpdateNode={handleUpdateNode}
           onSelectNode={setSelectedId}
+          questionBank={FE_BUNDLE.questionBank}
+          questionAnswers={questionAnswers}
+          onSetQuestionAnswer={(questionId: string, answer: string) =>
+            setQuestionAnswers((prev) => ({ ...prev, [questionId]: answer }))
+          }
           dark={dark}
         />
       </div>

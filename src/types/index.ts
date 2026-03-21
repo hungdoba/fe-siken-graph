@@ -13,6 +13,28 @@ export interface GraphData {
   root: Node;
 }
 
+export interface QuestionChoice {
+  label: string;
+  text: string;
+  img?: string | null;
+}
+
+export interface QuestionItem {
+  id: string;
+  no: number;
+  title: string;
+  source?: string;
+  questionText: string;
+  questionImages: string[];
+  choices: QuestionChoice[];
+  answer?: string;
+  explanation?: string;
+  explanationImages: string[];
+}
+
+export type QuestionBank = Record<string, QuestionItem[]>;
+export type QuestionAnswerMap = Record<string, string>;
+
 export type Theme = 'light' | 'dark';
 
 export interface FlatNode extends d3.SimulationNodeDatum {
