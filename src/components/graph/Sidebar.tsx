@@ -10,6 +10,13 @@ import type {
 import { computeScore, scoreColorHex, findNode } from '@/lib/graphUtils';
 import { Slider } from '@/components/ui/slider';
 import { Textarea } from '../ui/textarea';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 interface SidebarProps {
   selectedId: string | null;
@@ -175,182 +182,197 @@ function QuestionPanel({
   answers: QuestionAnswerMap;
   onSetAnswer: (questionId: string, answer: string) => void;
 }) {
-  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(
+  const [activeQuestion, setActiveQuestion] = useState<QuestionItem | null>(
     null
   );
-  const [showExplanation, setShowExplanation] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [showAnswerSide, setShowAnswerSide] = useState(false);
 
   useEffect(() => {
-    setSelectedQuestionId(null);
-    setShowExplanation(false);
+    setActiveQuestion(null);
+    setDialogOpen(false);
+    setShowAnswerSide(false);
   }, [node.id]);
 
-  const selectedQuestion =
-    questions.find((q) => q.id === selectedQuestionId) ?? null;
   const answeredCount = questions.filter((q) => !!answers[q.id]).length;
-
-  if (!selectedQuestion) {
-    return (
-      <div className="flex flex-col h-full overflow-hidden">
-        <div className="px-4 py-3 shrink-0 border-b border-line bg-surface-2">
-          <div className="text-[9px] tracking-widest text-ink-3 mb-1">
-            QUESTION SET
-          </div>
-          <div className="text-sm font-semibold text-ink truncate">
-            {node.name}
-          </div>
-          <div className="text-[11px] text-ink-2 mt-1">
-            {answeredCount} / {questions.length} answered
-          </div>
-        </div>
-
-        <div className="p-3.5 flex flex-col gap-2 overflow-auto flex-1">
-          {questions.map((question, idx) => {
-            const picked = answers[question.id];
-            return (
-              <button
-                key={question.id}
-                onClick={() => setSelectedQuestionId(question.id)}
-                className="w-full text-left rounded-md border border-line bg-surface-2 hover:bg-app px-3 py-2"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-ink-3 shrink-0">
-                    Q{idx + 1}
-                  </span>
-                  <span className="text-[11px] text-ink-2 truncate">
-                    {question.title}
-                  </span>
-                </div>
-                {picked && (
-                  <div className="text-[10px] mt-1 text-ink-3">
-                    Selected: {picked}
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  const selectedAnswer = answers[selectedQuestion.id];
+  const selectedAnswer = activeQuestion
+    ? answers[activeQuestion.id]
+    : undefined;
   const isCorrect =
+    !!activeQuestion &&
     !!selectedAnswer &&
-    !!selectedQuestion.answer &&
-    selectedAnswer.trim() === selectedQuestion.answer.trim();
+    !!activeQuestion.answer &&
+    selectedAnswer.trim() === activeQuestion.answer.trim();
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <div className="px-4 py-3 shrink-0 border-b border-line bg-surface-2">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            onClick={() => {
-              setSelectedQuestionId(null);
-              setShowExplanation(false);
-            }}
-            className="text-[10px] text-ink-3 hover:text-ink"
-          >
-            Back to list
-          </button>
-          <button
-            onClick={() => setShowExplanation((v) => !v)}
-            className="text-[10px] text-ink-3 hover:text-ink"
-          >
-            {showExplanation ? 'Hide explanation' : 'Show explanation'}
-          </button>
+        <div className="text-[9px] tracking-widest text-ink-3 mb-1">
+          QUESTION SET
         </div>
-        <div className="text-[11px] font-semibold text-ink mt-2">
-          {selectedQuestion.title}
+        <div className="text-sm font-semibold text-ink truncate">
+          {node.name}
         </div>
-        {selectedQuestion.source && (
-          <div className="text-[10px] text-ink-3 mt-1">
-            {selectedQuestion.source}
-          </div>
-        )}
+        <div className="text-[11px] text-ink-2 mt-1">
+          {answeredCount} / {questions.length} answered
+        </div>
       </div>
 
-      <div className="p-3.5 flex flex-col gap-3 overflow-auto flex-1">
-        {selectedQuestion.questionText && (
-          <p className="text-[12px] leading-relaxed text-ink-2 whitespace-pre-wrap">
-            {selectedQuestion.questionText}
-          </p>
-        )}
-
-        {selectedQuestion.questionImages.map((src) => (
-          <img
-            key={src}
-            src={src}
-            alt="Question"
-            className="w-full rounded border border-line bg-surface"
-            loading="lazy"
-          />
-        ))}
-
-        <div className="flex flex-col gap-2">
-          {selectedQuestion.choices.map((choice) => {
-            const active = selectedAnswer === choice.label;
-            return (
-              <button
-                key={`${selectedQuestion.id}-${choice.label}`}
-                onClick={() => onSetAnswer(selectedQuestion.id, choice.label)}
-                className={`w-full text-left rounded-md border px-3 py-2 transition-colors ${
-                  active
-                    ? 'border-accent bg-app'
-                    : 'border-line bg-surface-2 hover:bg-app'
-                }`}
-              >
-                <div className="text-[11px] font-semibold text-ink">
-                  {choice.label}
-                  {choice.text ? `: ${choice.text}` : ''}
-                </div>
-                {choice.img && (
-                  <img
-                    src={normalizeImagePath(choice.img)}
-                    alt={`Choice ${choice.label}`}
-                    className="mt-2 w-full rounded border border-line bg-surface"
-                    loading="lazy"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {showExplanation && (
-          <div className="rounded-md border border-line bg-surface-2 p-3">
-            <div className="text-[10px] tracking-widest text-ink-3 mb-1">
-              RESULT
-            </div>
-            <div className="text-[11px] text-ink-2 mb-2">
-              {selectedAnswer
-                ? isCorrect
-                  ? 'Correct'
-                  : 'Incorrect'
-                : 'Select an answer first'}
-            </div>
-            {selectedQuestion.answer && (
-              <div className="text-[11px] text-ink-2 mb-2">
-                Correct answer: {selectedQuestion.answer}
+      <div className="p-3.5 flex flex-col gap-2 overflow-auto flex-1">
+        {questions.map((question, idx) => {
+          const picked = answers[question.id];
+          return (
+            <button
+              key={question.id}
+              onClick={() => {
+                setActiveQuestion(question);
+                setShowAnswerSide(false);
+                setDialogOpen(true);
+              }}
+              className="w-full text-left rounded-md border border-line bg-surface-2 hover:bg-app px-3 py-2"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-ink-3 shrink-0">
+                  Q{idx + 1}
+                </span>
+                <span className="text-[11px] text-ink-2 truncate">
+                  {question.title}
+                </span>
               </div>
-            )}
-            {selectedQuestion.explanation && (
-              <p className="text-[11px] leading-relaxed text-ink-2 whitespace-pre-wrap">
-                {selectedQuestion.explanation}
-              </p>
-            )}
-            {selectedQuestion.explanationImages.map((src) => (
-              <img
-                key={src}
-                src={src}
-                alt="Explanation"
-                className="mt-2 w-full rounded border border-line bg-surface"
-                loading="lazy"
-              />
-            ))}
-          </div>
-        )}
+              {picked && (
+                <div className="text-[10px] mt-1 text-ink-3">
+                  Selected: {picked}
+                </div>
+              )}
+            </button>
+          );
+        })}
       </div>
+
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) {
+            setShowAnswerSide(false);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl max-h-[88vh] overflow-hidden p-0 bg-surface border border-line text-ink">
+          {activeQuestion && (
+            <>
+              <DialogHeader className="px-5 py-4 border-b border-line bg-surface-2">
+                <DialogTitle className="text-base text-ink font-semibold">
+                  {activeQuestion.title}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-ink-3">
+                  {activeQuestion.source ?? `Question ${activeQuestion.id}`}
+                </DialogDescription>
+              </DialogHeader>
+
+              {!showAnswerSide ? (
+                <div className="p-4 sm:p-5 overflow-y-auto max-h-[calc(88vh-148px)] flex flex-col gap-4">
+                  {activeQuestion.questionText && (
+                    <p className="text-sm leading-relaxed text-ink-2 whitespace-pre-wrap">
+                      {activeQuestion.questionText}
+                    </p>
+                  )}
+
+                  {activeQuestion.questionImages.map((src) => (
+                    <img
+                      key={src}
+                      src={src}
+                      alt="Question"
+                      className="w-full rounded border border-line bg-surface"
+                      loading="lazy"
+                    />
+                  ))}
+
+                  <div className="flex flex-col gap-2">
+                    {activeQuestion.choices.map((choice) => {
+                      const active = selectedAnswer === choice.label;
+                      return (
+                        <button
+                          key={`${activeQuestion.id}-${choice.label}`}
+                          onClick={() =>
+                            onSetAnswer(activeQuestion.id, choice.label)
+                          }
+                          className={`w-full text-left rounded-md border px-3 py-2 transition-colors ${
+                            active
+                              ? 'border-accent bg-app'
+                              : 'border-line bg-surface-2 hover:bg-app'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold text-ink">
+                            {choice.label}
+                            {choice.text ? `: ${choice.text}` : ''}
+                          </div>
+                          {choice.img && (
+                            <img
+                              src={normalizeImagePath(choice.img)}
+                              alt={`Choice ${choice.label}`}
+                              className="mt-2 w-full rounded border border-line bg-surface"
+                              loading="lazy"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 sm:p-5 overflow-y-auto max-h-[calc(88vh-148px)] flex flex-col gap-3">
+                  <div className="rounded-md border border-line bg-surface-2 p-3">
+                    <div className="text-[10px] tracking-widest text-ink-3 mb-1">
+                      RESULT
+                    </div>
+                    <div className="text-sm text-ink-2 mb-2">
+                      {selectedAnswer
+                        ? isCorrect
+                          ? 'Correct'
+                          : 'Incorrect'
+                        : 'Select an answer first'}
+                    </div>
+                    {activeQuestion.answer && (
+                      <div className="text-sm text-ink-2 mb-2">
+                        Correct answer: {activeQuestion.answer}
+                      </div>
+                    )}
+                    {activeQuestion.explanation && (
+                      <p className="text-sm leading-relaxed text-ink-2 whitespace-pre-wrap">
+                        {activeQuestion.explanation}
+                      </p>
+                    )}
+                    {activeQuestion.explanationImages.map((src) => (
+                      <img
+                        key={src}
+                        src={src}
+                        alt="Explanation"
+                        className="mt-2 w-full rounded border border-line bg-surface"
+                        loading="lazy"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="px-5 py-3 border-t border-line bg-surface-2 flex items-center justify-between">
+                <div className="text-xs text-ink-3">
+                  {showAnswerSide ? 'Answer side' : 'Question side'}
+                </div>
+                <button
+                  onClick={() => setShowAnswerSide((v) => !v)}
+                  className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-ink hover:bg-app transition-colors"
+                >
+                  {showAnswerSide
+                    ? 'Back to question'
+                    : 'Flip card (show answer)'}
+                </button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
