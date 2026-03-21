@@ -65,6 +65,7 @@ export default function Sidebar({
               answers={questionAnswers}
               onSetAnswer={onSetQuestionAnswer}
               onSetConfidence={onSetNodeConfidence}
+              onSetNote={(note) => onUpdateNode(selected.id, { note })}
             />
           ) : (
             <NodeDetail
@@ -156,6 +157,7 @@ export default function Sidebar({
                   answers={questionAnswers}
                   onSetAnswer={onSetQuestionAnswer}
                   onSetConfidence={onSetNodeConfidence}
+                  onSetNote={(note) => onUpdateNode(selected.id, { note })}
                 />
               ) : (
                 <NodeDetail
@@ -181,24 +183,34 @@ function QuestionPanel({
   answers,
   onSetAnswer,
   onSetConfidence,
+  onSetNote,
 }: {
   node: Node;
   questions: QuestionItem[];
   answers: QuestionAnswerMap;
   onSetAnswer: (questionId: string, answer: string) => void;
   onSetConfidence: (nodeId: string, confidence: number) => void;
+  onSetNote: (note: string) => void;
 }) {
   const [activeQuestion, setActiveQuestion] = useState<QuestionItem | null>(
     null
   );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [showAnswerSide, setShowAnswerSide] = useState(false);
+  const [tipNote, setTipNote] = useState(node.note ?? '');
 
   useEffect(() => {
     setActiveQuestion(null);
     setDialogOpen(false);
     setShowAnswerSide(false);
+    setTipNote(node.note ?? '');
   }, [node.id]);
+
+  const commitTipNote = () => {
+    if (tipNote !== (node.note ?? '')) {
+      onSetNote(tipNote);
+    }
+  };
 
   const answeredCount = questions.filter((q) => !!answers[q.id]).length;
   const correctCount = questions.filter((q) => {
@@ -249,6 +261,19 @@ function QuestionPanel({
             />
           </div>
           <div className="text-[10px] text-ink-3">Coverage: {coveragePct}%</div>
+          <div className="pt-1">
+            <div className="text-[10px] text-ink-3 tracking-widest mb-1">
+              TIPS NOTE
+            </div>
+            <Textarea
+              value={tipNote}
+              onChange={(e) => setTipNote(e.target.value)}
+              onBlur={commitTipNote}
+              placeholder="Write tips to solve this question type..."
+              rows={3}
+              className="w-full rounded-md px-2.5 py-1.5 text-xs outline-none resize-y leading-relaxed bg-surface border border-line focus:border-accent transition-colors text-ink font-mono"
+            />
+          </div>
         </div>
       </div>
 
