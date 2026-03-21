@@ -20,7 +20,15 @@ import ContextMenu from './ContextMenu';
 import AddNodeModal from './AddNodeModal';
 import feSikenData from '@/data/fe_siken_full.json';
 
-const ForceGraph = dynamic(() => import('./ForceGraph'), { ssr: false });
+const ForceGraph = dynamic(() => import('./ForceGraph'), {
+  ssr: false,
+  loading: () => (
+    <div
+      className="flex-1 min-w-0 overflow-hidden bg-(--graph-bg)"
+      aria-hidden="true"
+    />
+  ),
+});
 
 const STORAGE_KEY = 'progress-graph';
 const THEME_KEY = 'progress-graph-theme';
@@ -431,7 +439,7 @@ export default function GraphPage() {
       />
 
       <div
-        className="flex flex-1 overflow-hidden"
+        className="flex flex-1 min-w-0 overflow-hidden"
         onClick={() => {
           if (contextMenu) setContextMenu(null);
         }}
