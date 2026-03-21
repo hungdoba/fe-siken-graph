@@ -42,6 +42,54 @@ type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 const FE_BUNDLE = buildFeSikenBundle(feSikenData);
 const FE_GRAPH_DEFAULT = FE_BUNDLE.graphData;
 
+function getQuestionTypeMetrics(
+  nodeId: string,
+  answers: QuestionAnswerMap
+): { confidence?: number; coverage: number } {
+  const questions = FE_BUNDLE.questionBank[nodeId] ?? [];
+  const total = questions.length;
+  if (total === 0) {
+    return { confidence: undefined, coverage: 0 };
+  }
+
+  let answered = 0;
+  let correct = 0;
+  for (const q of questions) {
+    const picked = answers[q.id]?.trim();
+    if (!picked) continue;
+    answered += 1;
+    if (q.answer && picked === q.answer.trim()) {
+      correct += 1;
+    }
+  }
+
+  return {
+    confidence: answered > 0 ? correct / answered : undefined,
+    coverage: answered / total,
+  };
+}
+
+function applyQuestionTypeMetrics(
+  root: Node,
+  answers: QuestionAnswerMap,
+  targetNodeId?: string
+): Node {
+  if (targetNodeId) {
+    const { confidence, coverage } = getQuestionTypeMetrics(
+      targetNodeId,
+      answers
+    );
+    return updateNode(root, targetNodeId, { confidence, coverage });
+  }
+
+  let nextRoot = root;
+  for (const nodeId of Object.keys(FE_BUNDLE.questionBank)) {
+    const { confidence, coverage } = getQuestionTypeMetrics(nodeId, answers);
+    nextRoot = updateNode(nextRoot, nodeId, { confidence, coverage });
+  }
+  return nextRoot;
+}
+
 function collectCollapsedState(node: Node, acc: Record<string, boolean>) {
   acc[node.id] = node.collapsed;
   if (!node.children) return;
@@ -97,16 +145,25 @@ export default function GraphPage() {
       if (stored) {
         const parsed = JSON.parse(stored) as unknown;
         if (isFeSikenGraphData(parsed)) {
+          const parsedGraph = parsed as GraphData;
+          const embeddedAnswers =
+            parsedGraph.questionAnswers &&
+            typeof parsedGraph.questionAnswers === 'object' &&
+            !Array.isArray(parsedGraph.questionAnswers)
+              ? parsedGraph.questionAnswers
+              : null;
+
+          if (embeddedAnswers) {
+            setQuestionAnswers(embeddedAnswers);
+          }
+
           const restored =
             collapsedById !== null
               ? {
-                  ...(parsed as GraphData),
-                  root: applyCollapsedState(
-                    (parsed as GraphData).root,
-                    collapsedById
-                  ),
+                  ...parsedGraph,
+                  root: applyCollapsedState(parsedGraph.root, collapsedById),
                 }
-              : (parsed as GraphData);
+              : parsedGraph;
           setGraphData(restored);
         } else {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(FE_GRAPH_DEFAULT));
@@ -146,7 +203,13 @@ export default function GraphPage() {
       if (rawAnswers) {
         const parsed = JSON.parse(rawAnswers) as unknown;
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          setQuestionAnswers(parsed as QuestionAnswerMap);
+          setQuestionAnswers(
+            (prev) =>
+              ({
+                ...parsed,
+                ...prev,
+              } as QuestionAnswerMap)
+          );
         }
       }
     } catch {}
@@ -186,6 +249,15 @@ export default function GraphPage() {
     } catch {}
   }, [questionAnswers, mounted]);
 
+  useEffect(() => {
+    if (!mounted) return;
+    setGraphData((prev) => ({
+      ...prev,
+      root: applyQuestionTypeMetrics(prev.root, questionAnswers),
+      questionAnswers,
+    }));
+  }, [mounted, questionAnswers]);
+
   // Reconcile local and cloud once when a sync code is present.
   useEffect(() => {
     if (!mounted || !syncCode) return;
@@ -202,8 +274,9 @@ export default function GraphPage() {
         const remoteUpdated = Date.parse(remote.updatedAt);
         if (remoteUpdated > localUpdatedAt) {
           setGraphData(remote.graphData);
+          setQuestionAnswers(remote.graphData.questionAnswers ?? {});
         } else {
-          await pushSync(code, graphData);
+          await pushSync(code, { ...graphData, questionAnswers });
           if (cancelled) return;
         }
 
@@ -233,7 +306,7 @@ export default function GraphPage() {
     const timer = window.setTimeout(async () => {
       setSyncStatus('syncing');
       try {
-        await pushSync(code, graphData);
+        await pushSync(code, { ...graphData, questionAnswers });
         setSyncStatus('synced');
       } catch {
         setSyncStatus('error');
@@ -243,12 +316,12 @@ export default function GraphPage() {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [graphData, mounted, syncCode, syncReady]);
+  }, [graphData, mounted, questionAnswers, syncCode, syncReady]);
 
   const handleEnableSync = useCallback(async () => {
     try {
       setSyncStatus('syncing');
-      const created = await initSync(graphData);
+      const created = await initSync({ ...graphData, questionAnswers });
       const code = normalizeSyncCode(created.syncCode);
       localStorage.setItem(SYNC_CODE_KEY, code);
       setSyncCode(code);
@@ -259,7 +332,7 @@ export default function GraphPage() {
       setSyncStatus('error');
       alert(err instanceof Error ? err.message : 'Failed to enable sync.');
     }
-  }, [graphData]);
+  }, [graphData, questionAnswers]);
 
   const handleLinkSyncCode = useCallback(async () => {
     const input = prompt('Enter sync code');
@@ -277,6 +350,7 @@ export default function GraphPage() {
       localStorage.setItem(SYNC_CODE_KEY, code);
       setSyncCode(code);
       setGraphData(remote.graphData);
+      setQuestionAnswers(remote.graphData.questionAnswers ?? {});
       setSyncReady(true);
       setSyncStatus('synced');
     } catch (err) {
@@ -289,13 +363,13 @@ export default function GraphPage() {
     if (!syncCode) return;
     try {
       setSyncStatus('syncing');
-      await pushSync(syncCode, graphData);
+      await pushSync(syncCode, { ...graphData, questionAnswers });
       setSyncStatus('synced');
     } catch (err) {
       setSyncStatus('error');
       alert(err instanceof Error ? err.message : 'Failed to sync now.');
     }
-  }, [syncCode, graphData]);
+  }, [syncCode, graphData, questionAnswers]);
 
   const handleDisableSync = useCallback(() => {
     localStorage.removeItem(SYNC_CODE_KEY);
@@ -443,9 +517,38 @@ export default function GraphPage() {
 
   const handleImport = useCallback((data: GraphData) => {
     setGraphData(data);
+    setQuestionAnswers(data.questionAnswers ?? {});
     setSelectedId(null);
     setDrillPath([]);
   }, []);
+
+  const handleSetQuestionAnswer = useCallback(
+    (questionId: string, answer: string) => {
+      const nodeId = questionId.split('::q-')[0];
+      setQuestionAnswers((prev) => {
+        const nextAnswers = { ...prev, [questionId]: answer };
+        setGraphData((prevGraph) => ({
+          ...prevGraph,
+          root: applyQuestionTypeMetrics(prevGraph.root, nextAnswers, nodeId),
+          questionAnswers: nextAnswers,
+        }));
+        return nextAnswers;
+      });
+    },
+    []
+  );
+
+  const handleSetNodeConfidence = useCallback(
+    (nodeId: string, value: number) => {
+      const confidence = Math.max(0, Math.min(1, value));
+      setGraphData((prev) => ({
+        ...prev,
+        root: updateNode(prev.root, nodeId, { confidence }),
+        questionAnswers,
+      }));
+    },
+    [questionAnswers]
+  );
 
   const handleContextMenu = useCallback((e: MouseEvent, nodeId: string) => {
     e.preventDefault();
@@ -532,9 +635,8 @@ export default function GraphPage() {
           onSelectNode={setSelectedId}
           questionBank={FE_BUNDLE.questionBank}
           questionAnswers={questionAnswers}
-          onSetQuestionAnswer={(questionId: string, answer: string) =>
-            setQuestionAnswers((prev) => ({ ...prev, [questionId]: answer }))
-          }
+          onSetQuestionAnswer={handleSetQuestionAnswer}
+          onSetNodeConfidence={handleSetNodeConfidence}
           dark={dark}
         />
       </div>

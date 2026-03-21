@@ -26,6 +26,7 @@ interface SidebarProps {
   questionBank: QuestionBank;
   questionAnswers: QuestionAnswerMap;
   onSetQuestionAnswer: (questionId: string, answer: string) => void;
+  onSetNodeConfidence: (nodeId: string, confidence: number) => void;
   dark: boolean;
 }
 
@@ -37,6 +38,7 @@ export default function Sidebar({
   questionBank,
   questionAnswers,
   onSetQuestionAnswer,
+  onSetNodeConfidence,
   dark,
 }: SidebarProps) {
   const selected = selectedId ? findNode(root, selectedId) : null;
@@ -62,6 +64,7 @@ export default function Sidebar({
               questions={selectedQuestions}
               answers={questionAnswers}
               onSetAnswer={onSetQuestionAnswer}
+              onSetConfidence={onSetNodeConfidence}
             />
           ) : (
             <NodeDetail
@@ -152,6 +155,7 @@ export default function Sidebar({
                   questions={selectedQuestions}
                   answers={questionAnswers}
                   onSetAnswer={onSetQuestionAnswer}
+                  onSetConfidence={onSetNodeConfidence}
                 />
               ) : (
                 <NodeDetail
@@ -176,11 +180,13 @@ function QuestionPanel({
   questions,
   answers,
   onSetAnswer,
+  onSetConfidence,
 }: {
   node: Node;
   questions: QuestionItem[];
   answers: QuestionAnswerMap;
   onSetAnswer: (questionId: string, answer: string) => void;
+  onSetConfidence: (nodeId: string, confidence: number) => void;
 }) {
   const [activeQuestion, setActiveQuestion] = useState<QuestionItem | null>(
     null
@@ -195,6 +201,17 @@ function QuestionPanel({
   }, [node.id]);
 
   const answeredCount = questions.filter((q) => !!answers[q.id]).length;
+  const correctCount = questions.filter((q) => {
+    const picked = answers[q.id]?.trim();
+    if (!picked || !q.answer) return false;
+    return picked === q.answer.trim();
+  }).length;
+  const autoConfidence = answeredCount > 0 ? correctCount / answeredCount : 0;
+  const confidence =
+    typeof node.confidence === 'number' ? node.confidence : autoConfidence;
+  const coverage = questions.length > 0 ? answeredCount / questions.length : 0;
+  const confidencePct = Math.round(confidence * 100);
+  const coveragePct = Math.round(coverage * 100);
   const selectedAnswer = activeQuestion
     ? answers[activeQuestion.id]
     : undefined;
@@ -215,6 +232,23 @@ function QuestionPanel({
         </div>
         <div className="text-[11px] text-ink-2 mt-1">
           {answeredCount} / {questions.length} answered
+        </div>
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center justify-between text-[10px] text-ink-3 tracking-widest">
+            <span>CONFIDENCE</span>
+            <span>{confidencePct}%</span>
+          </div>
+          <div className="px-0.5">
+            <Slider
+              min={0}
+              max={100}
+              step={1}
+              trackColor="#A3E2AD"
+              value={[confidencePct]}
+              onValueChange={([v]) => onSetConfidence(node.id, v / 100)}
+            />
+          </div>
+          <div className="text-[10px] text-ink-3">Coverage: {coveragePct}%</div>
         </div>
       </div>
 

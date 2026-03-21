@@ -3,6 +3,8 @@ export interface Node {
   name: string;
   current: number;
   total: number;
+  confidence?: number;
+  coverage?: number;
   collapsed: boolean;
   note?: string;
   children?: Node[];
@@ -11,6 +13,7 @@ export interface Node {
 export interface GraphData {
   graphName: string;
   root: Node;
+  questionAnswers?: QuestionAnswerMap;
 }
 
 export interface QuestionChoice {
@@ -42,6 +45,8 @@ export interface FlatNode extends d3.SimulationNodeDatum {
   name: string;
   current: number;
   total: number;
+  confidence?: number;
+  coverage?: number;
   collapsed: boolean;
   depth: number;
   hasChildren: boolean;

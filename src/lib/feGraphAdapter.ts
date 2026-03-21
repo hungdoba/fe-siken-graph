@@ -248,6 +248,7 @@ export function buildFeSikenBundle(input: unknown): FeSikenBundle {
     graphData: {
       graphName: 'FE試験',
       root: makeNode('fe-root', 'FE試験', domainNodes, { collapsed: false }),
+      questionAnswers: {},
     },
     questionBank,
   };

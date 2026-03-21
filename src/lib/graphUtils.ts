@@ -45,6 +45,9 @@ export function findNodePath(root: Node, id: string): Node[] | null {
 /** Returns ratio 0..1 recursively averaging all leaf nodes */
 export function computeScore(node: Node): number {
   if (!node.children || node.children.length === 0) {
+    if (typeof node.confidence === 'number') {
+      return Math.max(0, Math.min(1, node.confidence));
+    }
     return node.total > 0 ? node.current / node.total : 0;
   }
   const scores = node.children.map(computeScore);
