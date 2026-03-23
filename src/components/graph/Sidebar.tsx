@@ -346,8 +346,7 @@ function QuestionPanel({
                       loading="lazy"
                     />
                   ))}
-
-                  <div className="flex flex-col gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     {activeQuestion.choices.map((choice) => {
                       const active = selectedAnswer === choice.label;
                       return (

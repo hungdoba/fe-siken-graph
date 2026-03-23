@@ -45,11 +45,11 @@ const FE_GRAPH_DEFAULT = FE_BUNDLE.graphData;
 function getQuestionTypeMetrics(
   nodeId: string,
   answers: QuestionAnswerMap
-): { confidence?: number; coverage: number } {
+): { confidence: number; coverage: number } {
   const questions = FE_BUNDLE.questionBank[nodeId] ?? [];
   const total = questions.length;
   if (total === 0) {
-    return { confidence: undefined, coverage: 0 };
+    return { confidence: 0, coverage: 0 };
   }
 
   let answered = 0;
@@ -63,8 +63,12 @@ function getQuestionTypeMetrics(
     }
   }
 
+  const rawConfidence = answered > 0 ? correct / answered : 0;
+  const confidence =
+    answered > 0 && rawConfidence > 0 ? rawConfidence : answered > 0 ? 0.01 : 0;
+
   return {
-    confidence: answered > 0 ? correct / answered : undefined,
+    confidence,
     coverage: answered / total,
   };
 }
