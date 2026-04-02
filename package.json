@@ -7,6 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "fe:csv:export": "node scripts/fe-siken-translate.mjs export --input src/data/fe_siken_full.json --output src/data/fe_siken_full.translations.csv",
+    "fe:csv:import": "node scripts/fe-siken-translate.mjs import --input src/data/fe_siken_full.json --csv src/data/fe_siken_full.translations.csv --output src/data/fe_siken_full.translated.json",
+    "fe:csv:export-split": "node scripts/fe-siken-translate.mjs export-split --input src/data/fe_siken_full.json --translations-dir src/data/fe_siken_full.translations",
+    "fe:csv:import-split": "node scripts/fe-siken-translate.mjs import-split --input src/data/fe_siken_full.json --translations-dir src/data/fe_siken_full.translations --output src/data/fe_siken_full.translated.json",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },

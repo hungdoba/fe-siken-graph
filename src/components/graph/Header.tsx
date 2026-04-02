@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import Image from 'next/image';
-import type { Node, GraphData, Theme } from '@/types';
+import type { Node, GraphData, Theme, FeLanguage } from '@/types';
 import { getAllNodes, getLeafNodes, computeScore } from '@/lib/graphUtils';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -47,7 +47,9 @@ interface HeaderProps {
   graphRootPath: Node[];
   isDrilled: boolean;
   theme: Theme;
+  language: FeLanguage;
   onThemeToggle: () => void;
+  onLanguageChange: (language: FeLanguage) => void;
   onRenameGraph: (name: string) => void;
   onResetView: () => void;
   onRedrawLayout: () => void;
@@ -70,7 +72,9 @@ export default function Header({
   graphRootPath,
   isDrilled,
   theme,
+  language,
   onThemeToggle,
+  onLanguageChange,
   onRenameGraph,
   onResetView,
   onRedrawLayout,
@@ -272,6 +276,13 @@ export default function Header({
 
         {/* Desktop Actions */}
         <div className="hidden md:flex gap-1.5 items-center">
+          <LanguageToggle
+            language={language}
+            onLanguageChange={onLanguageChange}
+          />
+
+          <Separator orientation="vertical" className="h-5" />
+
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -495,6 +506,15 @@ export default function Header({
                 </div>
 
                 <SectionLabel>Appearance</SectionLabel>
+                <div className="px-1 pb-2">
+                  <LanguageToggle
+                    language={language}
+                    onLanguageChange={(nextLanguage) =>
+                      handleSheetAction(() => onLanguageChange(nextLanguage))
+                    }
+                    fullWidth
+                  />
+                </div>
                 <SheetButton
                   icon={
                     dark ? (
@@ -646,6 +666,45 @@ function StatBadge({
       >
         {value}
       </span>
+    </div>
+  );
+}
+
+function LanguageToggle({
+  language,
+  onLanguageChange,
+  fullWidth = false,
+}: {
+  language: FeLanguage;
+  onLanguageChange: (language: FeLanguage) => void;
+  fullWidth?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        'flex items-center rounded-md border border-line bg-muted/40 p-0.5',
+        fullWidth && 'w-full'
+      )}
+    >
+      {(['ja', 'vi'] as FeLanguage[]).map((item) => {
+        const active = language === item;
+        return (
+          <button
+            key={item}
+            type="button"
+            onClick={() => onLanguageChange(item)}
+            className={cn(
+              'min-w-10 rounded-sm px-2 py-1 text-[10px] font-semibold tracking-[0.2em] transition-colors',
+              fullWidth && 'flex-1',
+              active
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {item.toUpperCase()}
+          </button>
+        );
+      })}
     </div>
   );
 }

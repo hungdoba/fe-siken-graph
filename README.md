@@ -88,3 +88,25 @@ Anyone with the sync code can read/write that graph. Treat it like a secret.
   }
 }
 ```
+
+## CSV Translation Workflow
+
+For Google Sheets, use the split workflow instead of one huge CSV:
+
+1. Export one CSV per category:
+
+```bash
+pnpm fe:csv:export-split
+```
+
+2. Open the files inside `src/data/fe_siken_full.translations/` in Google Sheets and translate only the `translated_text` column.
+
+3. Keep `manifest.json` unchanged, download the edited CSVs, then rebuild the translated JSON:
+
+```bash
+pnpm fe:csv:import-split
+```
+
+The importer checks both the JSON pointer and the original source text before writing anything back, so stale rows or moved rows fail fast instead of corrupting the JSON.
+
+If you still want the single-file export, the legacy commands remain available as `pnpm fe:csv:export` and `pnpm fe:csv:import`.

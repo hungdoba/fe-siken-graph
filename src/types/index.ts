@@ -16,6 +16,8 @@ export interface GraphData {
   questionAnswers?: QuestionAnswerMap;
 }
 
+export type FeLanguage = 'ja' | 'vi';
+
 export interface QuestionChoice {
   label: string;
   text: string;

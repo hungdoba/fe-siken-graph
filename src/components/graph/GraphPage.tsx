@@ -2,7 +2,13 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import type { Node, GraphData, Theme, QuestionAnswerMap } from '@/types';
+import type {
+  Node,
+  GraphData,
+  Theme,
+  QuestionAnswerMap,
+  FeLanguage,
+} from '@/types';
 import {
   updateNode,
   deleteNode,
@@ -13,12 +19,17 @@ import {
 } from '@/lib/graphUtils';
 import { initSync, pullSync, pushSync } from '@/lib/syncApi';
 import { normalizeSyncCode } from '@/lib/syncCode';
-import { buildFeSikenBundle, isFeSikenGraphData } from '@/lib/feGraphAdapter';
+import {
+  buildFeSikenBundle,
+  isFeSikenGraphData,
+  type FeSikenBundle,
+} from '@/lib/feGraphAdapter';
 import Header from './Header';
 import Sidebar from '@/components/graph/Sidebar';
 import ContextMenu from './ContextMenu';
 import AddNodeModal from './AddNodeModal';
 import feSikenData from '@/data/fe_siken_full.json';
+import feSikenTranslatedData from '@/data/fe_siken_full.translated.json';
 
 const ForceGraph = dynamic(() => import('./ForceGraph'), {
   ssr: false,
@@ -32,6 +43,7 @@ const ForceGraph = dynamic(() => import('./ForceGraph'), {
 
 const STORAGE_KEY = 'progress-graph';
 const THEME_KEY = 'progress-graph-theme';
+const LANGUAGE_KEY = 'progress-graph-language';
 const SYNC_CODE_KEY = 'progress-graph-sync-code';
 const LOCAL_UPDATED_AT_KEY = 'progress-graph-updated-at';
 const QUESTION_ANSWERS_KEY = 'progress-graph-question-answers';
@@ -39,14 +51,112 @@ const COLLAPSED_STATE_KEY = 'progress-graph-collapsed-state';
 
 type SyncStatus = 'off' | 'syncing' | 'synced' | 'error';
 
-const FE_BUNDLE = buildFeSikenBundle(feSikenData);
-const FE_GRAPH_DEFAULT = FE_BUNDLE.graphData;
+const FE_GRAPH_NAME: Record<FeLanguage, string> = {
+  ja: 'FE試験',
+  vi: 'Kỳ thi FE',
+};
+
+function localizeBundle(
+  bundle: FeSikenBundle,
+  language: FeLanguage
+): FeSikenBundle {
+  return {
+    ...bundle,
+    graphData: {
+      ...bundle.graphData,
+      graphName: FE_GRAPH_NAME[language],
+    },
+  };
+}
+
+const FE_BUNDLES = {
+  ja: localizeBundle(buildFeSikenBundle(feSikenData), 'ja'),
+  vi: localizeBundle(buildFeSikenBundle(feSikenTranslatedData), 'vi'),
+} as const;
+
+function readStoredLanguage(): FeLanguage {
+  if (typeof window === 'undefined') return 'ja';
+
+  try {
+    const stored = localStorage.getItem(LANGUAGE_KEY);
+    return stored === 'vi' ? 'vi' : 'ja';
+  } catch {
+    return 'ja';
+  }
+}
+
+function scoreLanguageMatch(node: Node, templateNode: Node): number {
+  let score = node.name === templateNode.name ? 1 : 0;
+  const templateChildrenById = new Map(
+    (templateNode.children ?? []).map((child) => [child.id, child] as const)
+  );
+
+  for (const child of node.children ?? []) {
+    const templateChild = templateChildrenById.get(child.id);
+    if (!templateChild) continue;
+    score += scoreLanguageMatch(child, templateChild);
+  }
+
+  return score;
+}
+
+function detectFeLanguage(graphData: GraphData): FeLanguage {
+  const jaScore = scoreLanguageMatch(
+    graphData.root,
+    FE_BUNDLES.ja.graphData.root
+  );
+  const viScore = scoreLanguageMatch(
+    graphData.root,
+    FE_BUNDLES.vi.graphData.root
+  );
+
+  return viScore > jaScore ? 'vi' : 'ja';
+}
+
+function mergeLanguageTree(baseNode: Node, templateNode: Node): Node {
+  const templateChildrenById = new Map(
+    (templateNode.children ?? []).map((child) => [child.id, child] as const)
+  );
+
+  const nextChildren = baseNode.children?.map((child) => {
+    const templateChild = templateChildrenById.get(child.id);
+    return templateChild ? mergeLanguageTree(child, templateChild) : child;
+  });
+
+  return {
+    ...baseNode,
+    name: templateNode.name,
+    children:
+      nextChildren && nextChildren.length > 0
+        ? nextChildren
+        : baseNode.children,
+  };
+}
+
+function applyLanguageToGraphData(
+  baseGraph: GraphData,
+  templateGraph: GraphData,
+  language: FeLanguage
+): GraphData {
+  const shouldLocalizeName =
+    baseGraph.graphName === FE_GRAPH_NAME.ja ||
+    baseGraph.graphName === FE_GRAPH_NAME.vi;
+
+  return {
+    ...baseGraph,
+    graphName: shouldLocalizeName
+      ? FE_GRAPH_NAME[language]
+      : baseGraph.graphName,
+    root: mergeLanguageTree(baseGraph.root, templateGraph.root),
+  };
+}
 
 function getQuestionTypeMetrics(
   nodeId: string,
-  answers: QuestionAnswerMap
+  answers: QuestionAnswerMap,
+  questionBank: Record<string, Array<{ id: string; answer?: string }>>
 ): { confidence: number; coverage: number } {
-  const questions = FE_BUNDLE.questionBank[nodeId] ?? [];
+  const questions = questionBank[nodeId] ?? [];
   const total = questions.length;
   if (total === 0) {
     return { confidence: 0, coverage: 0 };
@@ -76,19 +186,25 @@ function getQuestionTypeMetrics(
 function applyQuestionTypeMetrics(
   root: Node,
   answers: QuestionAnswerMap,
+  questionBank: Record<string, Array<{ id: string; answer?: string }>>,
   targetNodeId?: string
 ): Node {
   if (targetNodeId) {
     const { confidence, coverage } = getQuestionTypeMetrics(
       targetNodeId,
-      answers
+      answers,
+      questionBank
     );
     return updateNode(root, targetNodeId, { confidence, coverage });
   }
 
   let nextRoot = root;
-  for (const nodeId of Object.keys(FE_BUNDLE.questionBank)) {
-    const { confidence, coverage } = getQuestionTypeMetrics(nodeId, answers);
+  for (const nodeId of Object.keys(questionBank)) {
+    const { confidence, coverage } = getQuestionTypeMetrics(
+      nodeId,
+      answers,
+      questionBank
+    );
     nextRoot = updateNode(nextRoot, nodeId, { confidence, coverage });
   }
   return nextRoot;
@@ -121,7 +237,11 @@ function applyCollapsedState(
 
 export default function GraphPage() {
   // ── Hydration-safe: start with defaults, load from localStorage in effect ──
-  const [graphData, setGraphData] = useState<GraphData>(FE_GRAPH_DEFAULT);
+  const [language, setLanguage] = useState<FeLanguage>(readStoredLanguage);
+  const activeFeBundle = FE_BUNDLES[language];
+  const [graphData, setGraphData] = useState<GraphData>(
+    () => activeFeBundle.graphData
+  );
   const [theme, setTheme] = useState<Theme>('light');
   const [mounted, setMounted] = useState(false);
   const [syncCode, setSyncCode] = useState<string | null>(null);
@@ -169,25 +289,34 @@ export default function GraphPage() {
                 }
               : parsedGraph;
           setGraphData(restored);
+          if (localStorage.getItem(LANGUAGE_KEY) === null) {
+            setLanguage(detectFeLanguage(restored));
+          }
         } else {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(FE_GRAPH_DEFAULT));
-          const fallback =
-            collapsedById !== null
-              ? {
-                  ...FE_GRAPH_DEFAULT,
-                  root: applyCollapsedState(
-                    FE_GRAPH_DEFAULT.root,
-                    collapsedById
-                  ),
-                }
-              : FE_GRAPH_DEFAULT;
-          setGraphData(fallback);
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify(activeFeBundle.graphData)
+          );
+          if (collapsedById !== null) {
+            setGraphData((prev) => ({
+              ...prev,
+              root: applyCollapsedState(prev.root, collapsedById),
+            }));
+          }
         }
       } else if (collapsedById !== null) {
         setGraphData((prev) => ({
           ...prev,
           root: applyCollapsedState(prev.root, collapsedById!),
         }));
+      }
+    } catch {}
+    try {
+      const storedLanguage = localStorage.getItem(
+        LANGUAGE_KEY
+      ) as FeLanguage | null;
+      if (storedLanguage === 'ja' || storedLanguage === 'vi') {
+        setLanguage(storedLanguage);
       }
     } catch {}
     try {
@@ -219,6 +348,21 @@ export default function GraphPage() {
     } catch {}
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem(LANGUAGE_KEY, language);
+    } catch {}
+  }, [language, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    setGraphData((prev) => {
+      if (!isFeSikenGraphData(prev)) return prev;
+      return applyLanguageToGraphData(prev, activeFeBundle.graphData, language);
+    });
+  }, [activeFeBundle.graphData, language, mounted]);
 
   // Apply theme to <html>
   useEffect(() => {
@@ -257,10 +401,14 @@ export default function GraphPage() {
     if (!mounted) return;
     setGraphData((prev) => ({
       ...prev,
-      root: applyQuestionTypeMetrics(prev.root, questionAnswers),
+      root: applyQuestionTypeMetrics(
+        prev.root,
+        questionAnswers,
+        activeFeBundle.questionBank
+      ),
       questionAnswers,
     }));
-  }, [mounted, questionAnswers]);
+  }, [activeFeBundle.questionBank, mounted, questionAnswers]);
 
   // Reconcile local and cloud once when a sync code is present.
   useEffect(() => {
@@ -279,6 +427,9 @@ export default function GraphPage() {
         if (remoteUpdated > localUpdatedAt) {
           setGraphData(remote.graphData);
           setQuestionAnswers(remote.graphData.questionAnswers ?? {});
+          if (isFeSikenGraphData(remote.graphData)) {
+            setLanguage(detectFeLanguage(remote.graphData));
+          }
         } else {
           await pushSync(code, { ...graphData, questionAnswers });
           if (cancelled) return;
@@ -355,6 +506,9 @@ export default function GraphPage() {
       setSyncCode(code);
       setGraphData(remote.graphData);
       setQuestionAnswers(remote.graphData.questionAnswers ?? {});
+      if (isFeSikenGraphData(remote.graphData)) {
+        setLanguage(detectFeLanguage(remote.graphData));
+      }
       setSyncReady(true);
       setSyncStatus('synced');
     } catch (err) {
@@ -522,6 +676,9 @@ export default function GraphPage() {
   const handleImport = useCallback((data: GraphData) => {
     setGraphData(data);
     setQuestionAnswers(data.questionAnswers ?? {});
+    if (isFeSikenGraphData(data)) {
+      setLanguage(detectFeLanguage(data));
+    }
     setSelectedId(null);
     setDrillPath([]);
   }, []);
@@ -533,13 +690,18 @@ export default function GraphPage() {
         const nextAnswers = { ...prev, [questionId]: answer };
         setGraphData((prevGraph) => ({
           ...prevGraph,
-          root: applyQuestionTypeMetrics(prevGraph.root, nextAnswers, nodeId),
+          root: applyQuestionTypeMetrics(
+            prevGraph.root,
+            nextAnswers,
+            activeFeBundle.questionBank,
+            nodeId
+          ),
           questionAnswers: nextAnswers,
         }));
         return nextAnswers;
       });
     },
-    []
+    [activeFeBundle.questionBank]
   );
 
   const handleSetNodeConfidence = useCallback(
@@ -591,7 +753,9 @@ export default function GraphPage() {
         graphRootPath={graphRootPathNodes}
         isDrilled={drillPath.length > 0}
         theme={theme}
+        language={language}
         onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onLanguageChange={setLanguage}
         onRenameGraph={(name) =>
           setGraphData((prev) => ({ ...prev, graphName: name }))
         }
@@ -637,7 +801,7 @@ export default function GraphPage() {
           root={graphData.root}
           onUpdateNode={handleUpdateNode}
           onSelectNode={setSelectedId}
-          questionBank={FE_BUNDLE.questionBank}
+          questionBank={activeFeBundle.questionBank}
           questionAnswers={questionAnswers}
           onSetQuestionAnswer={handleSetQuestionAnswer}
           onSetNodeConfidence={handleSetNodeConfidence}
