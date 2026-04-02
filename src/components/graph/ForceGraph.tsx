@@ -26,10 +26,12 @@ interface ForceGraphProps {
 
 const RING_RADII = [0, 160, 320, 490, 660];
 
-/** Only captures tree shape (ids + collapsed state) — not values like score/name */
+/** Captures tree identity and display labels so language switches re-render nodes. */
 function structuralKey(node: Node): string {
   const kids = node.collapsed ? [] : node.children ?? [];
-  return `${node.id}:${node.collapsed}[${kids.map(structuralKey).join(',')}]`;
+  return `${node.id}:${node.name}:${node.collapsed}[${kids
+    .map(structuralKey)
+    .join(',')}]`;
 }
 
 function flattenTree(

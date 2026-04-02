@@ -113,6 +113,10 @@ function detectFeLanguage(graphData: GraphData): FeLanguage {
   return viScore > jaScore ? 'vi' : 'ja';
 }
 
+function isFeRootGraph(graphData: GraphData): boolean {
+  return graphData?.root?.id === 'fe-root';
+}
+
 function mergeLanguageTree(baseNode: Node, templateNode: Node): Node {
   const templateChildrenById = new Map(
     (templateNode.children ?? []).map((child) => [child.id, child] as const)
@@ -359,7 +363,7 @@ export default function GraphPage() {
   useEffect(() => {
     if (!mounted) return;
     setGraphData((prev) => {
-      if (!isFeSikenGraphData(prev)) return prev;
+      if (!isFeRootGraph(prev)) return prev;
       return applyLanguageToGraphData(prev, activeFeBundle.graphData, language);
     });
   }, [activeFeBundle.graphData, language, mounted]);
@@ -427,7 +431,7 @@ export default function GraphPage() {
         if (remoteUpdated > localUpdatedAt) {
           setGraphData(remote.graphData);
           setQuestionAnswers(remote.graphData.questionAnswers ?? {});
-          if (isFeSikenGraphData(remote.graphData)) {
+          if (isFeRootGraph(remote.graphData)) {
             setLanguage(detectFeLanguage(remote.graphData));
           }
         } else {
@@ -506,7 +510,7 @@ export default function GraphPage() {
       setSyncCode(code);
       setGraphData(remote.graphData);
       setQuestionAnswers(remote.graphData.questionAnswers ?? {});
-      if (isFeSikenGraphData(remote.graphData)) {
+      if (isFeRootGraph(remote.graphData)) {
         setLanguage(detectFeLanguage(remote.graphData));
       }
       setSyncReady(true);
@@ -676,7 +680,7 @@ export default function GraphPage() {
   const handleImport = useCallback((data: GraphData) => {
     setGraphData(data);
     setQuestionAnswers(data.questionAnswers ?? {});
-    if (isFeSikenGraphData(data)) {
+    if (isFeRootGraph(data)) {
       setLanguage(detectFeLanguage(data));
     }
     setSelectedId(null);
