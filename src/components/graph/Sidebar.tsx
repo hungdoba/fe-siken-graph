@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import type {
   Node,
+  FeLanguage,
   QuestionAnswerMap,
   QuestionBank,
   QuestionItem,
@@ -23,7 +24,8 @@ interface SidebarProps {
   root: Node;
   onUpdateNode: (id: string, updates: Partial<Node>) => void;
   onSelectNode: (id: string) => void;
-  questionBank: QuestionBank;
+  questionBanks: Record<FeLanguage, QuestionBank>;
+  initialQuestionLanguage: FeLanguage;
   questionAnswers: QuestionAnswerMap;
   onSetQuestionAnswer: (questionId: string, answer: string) => void;
   onSetNodeConfidence: (nodeId: string, confidence: number) => void;
@@ -35,7 +37,8 @@ export default function Sidebar({
   root,
   onUpdateNode,
   onSelectNode,
-  questionBank,
+  questionBanks,
+  initialQuestionLanguage,
   questionAnswers,
   onSetQuestionAnswer,
   onSetNodeConfidence,
@@ -43,6 +46,13 @@ export default function Sidebar({
 }: SidebarProps) {
   const selected = selectedId ? findNode(root, selectedId) : null;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [questionLanguage, setQuestionLanguage] = useState<FeLanguage>(
+    initialQuestionLanguage
+  );
+
+  useEffect(() => {
+    setQuestionLanguage(initialQuestionLanguage);
+  }, [initialQuestionLanguage]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -51,7 +61,16 @@ export default function Sidebar({
   const score = selected ? computeScore(selected) : 0;
   const color = scoreColorHex(score, dark);
   const pct = Math.round(score * 100);
-  const selectedQuestions = selected ? questionBank[selected.id] ?? [] : [];
+  const selectedQuestionsByLanguage = {
+    ja: selected ? questionBanks.ja[selected.id] ?? [] : [],
+    vi: selected ? questionBanks.vi[selected.id] ?? [] : [],
+  } as const;
+
+  const selectedQuestions =
+    selectedQuestionsByLanguage[questionLanguage].length > 0
+      ? selectedQuestionsByLanguage[questionLanguage]
+      : selectedQuestionsByLanguage.ja;
+
   const showQuestionMode = !!selected && selectedQuestions.length > 0;
 
   return (
@@ -61,7 +80,9 @@ export default function Sidebar({
           showQuestionMode ? (
             <QuestionPanel
               node={selected}
-              questions={selectedQuestions}
+              questionsByLanguage={selectedQuestionsByLanguage}
+              questionLanguage={questionLanguage}
+              onQuestionLanguageChange={setQuestionLanguage}
               answers={questionAnswers}
               onSetAnswer={onSetQuestionAnswer}
               onSetConfidence={onSetNodeConfidence}
@@ -153,7 +174,9 @@ export default function Sidebar({
               showQuestionMode ? (
                 <QuestionPanel
                   node={selected}
-                  questions={selectedQuestions}
+                  questionsByLanguage={selectedQuestionsByLanguage}
+                  questionLanguage={questionLanguage}
+                  onQuestionLanguageChange={setQuestionLanguage}
                   answers={questionAnswers}
                   onSetAnswer={onSetQuestionAnswer}
                   onSetConfidence={onSetNodeConfidence}
@@ -179,28 +202,42 @@ export default function Sidebar({
 
 function QuestionPanel({
   node,
-  questions,
+  questionsByLanguage,
+  questionLanguage,
+  onQuestionLanguageChange,
   answers,
   onSetAnswer,
   onSetConfidence,
   onSetNote,
 }: {
   node: Node;
-  questions: QuestionItem[];
+  questionsByLanguage: Record<FeLanguage, QuestionItem[]>;
+  questionLanguage: FeLanguage;
+  onQuestionLanguageChange: (language: FeLanguage) => void;
   answers: QuestionAnswerMap;
   onSetAnswer: (questionId: string, answer: string) => void;
   onSetConfidence: (nodeId: string, confidence: number) => void;
   onSetNote: (note: string) => void;
 }) {
-  const [activeQuestion, setActiveQuestion] = useState<QuestionItem | null>(
-    null
-  );
+  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [showAnswerSide, setShowAnswerSide] = useState(false);
   const [tipNote, setTipNote] = useState(node.note ?? '');
 
+  const questions =
+    questionsByLanguage[questionLanguage].length > 0
+      ? questionsByLanguage[questionLanguage]
+      : questionsByLanguage.ja;
+
+  const activeQuestion = activeQuestionId
+    ? questions.find((q) => q.id === activeQuestionId) ??
+      questionsByLanguage.ja.find((q) => q.id === activeQuestionId) ??
+      questionsByLanguage.vi.find((q) => q.id === activeQuestionId) ??
+      null
+    : null;
+
   useEffect(() => {
-    setActiveQuestion(null);
+    setActiveQuestionId(null);
     setDialogOpen(false);
     setShowAnswerSide(false);
     setTipNote(node.note ?? '');
@@ -224,8 +261,8 @@ function QuestionPanel({
   const coverage = questions.length > 0 ? answeredCount / questions.length : 0;
   const confidencePct = Math.round(confidence * 100);
   const coveragePct = Math.round(coverage * 100);
-  const selectedAnswer = activeQuestion
-    ? answers[activeQuestion.id]
+  const selectedAnswer = activeQuestionId
+    ? answers[activeQuestionId]
     : undefined;
   const isCorrect =
     !!activeQuestion &&
@@ -242,9 +279,13 @@ function QuestionPanel({
         <div className="text-sm font-semibold text-ink truncate">
           {node.name}
         </div>
-        <div className="text-[11px] text-ink-2 mt-1">
+        <div className="text-[11px] text-ink-2 mt-1 mb-2">
           {answeredCount} / {questions.length} answered
         </div>
+        <QuestionLanguageToggle
+          language={questionLanguage}
+          onLanguageChange={onQuestionLanguageChange}
+        />
         <div className="mt-3 space-y-2">
           <div className="flex items-center justify-between text-[10px] text-ink-3 tracking-widest">
             <span>CONFIDENCE</span>
@@ -284,7 +325,7 @@ function QuestionPanel({
             <button
               key={question.id}
               onClick={() => {
-                setActiveQuestion(question);
+                setActiveQuestionId(question.id);
                 setShowAnswerSide(false);
                 setDialogOpen(true);
               }}
@@ -327,6 +368,12 @@ function QuestionPanel({
                 <DialogDescription className="text-xs text-ink-3">
                   {activeQuestion.source ?? `Question ${activeQuestion.id}`}
                 </DialogDescription>
+                <div className="pt-2">
+                  <QuestionLanguageToggle
+                    language={questionLanguage}
+                    onLanguageChange={onQuestionLanguageChange}
+                  />
+                </div>
               </DialogHeader>
 
               {!showAnswerSide ? (
@@ -620,6 +667,36 @@ function NodeDetail({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function QuestionLanguageToggle({
+  language,
+  onLanguageChange,
+}: {
+  language: FeLanguage;
+  onLanguageChange: (language: FeLanguage) => void;
+}) {
+  return (
+    <div className="inline-flex items-center rounded-md border border-line bg-surface p-0.5">
+      {(['ja', 'vi'] as FeLanguage[]).map((item) => {
+        const active = item === language;
+        return (
+          <button
+            key={item}
+            type="button"
+            onClick={() => onLanguageChange(item)}
+            className={`rounded-sm px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] transition-colors ${
+              active
+                ? 'bg-accent text-white'
+                : 'text-ink-3 hover:text-ink hover:bg-surface-2'
+            }`}
+          >
+            {item.toUpperCase()}
+          </button>
+        );
+      })}
     </div>
   );
 }

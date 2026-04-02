@@ -801,7 +801,11 @@ export default function GraphPage() {
           root={graphData.root}
           onUpdateNode={handleUpdateNode}
           onSelectNode={setSelectedId}
-          questionBank={activeFeBundle.questionBank}
+          questionBanks={{
+            ja: FE_BUNDLES.ja.questionBank,
+            vi: FE_BUNDLES.vi.questionBank,
+          }}
+          initialQuestionLanguage={language}
           questionAnswers={questionAnswers}
           onSetQuestionAnswer={handleSetQuestionAnswer}
           onSetNodeConfidence={handleSetNodeConfidence}
