@@ -609,10 +609,16 @@ function resolveTargetField(source, row) {
     );
   }
 
-  if (
-    current !== row.originalText &&
-    !matchesSpreadsheetFormattedText(current, row.originalText)
-  ) {
+  const matchesOriginal =
+    current === row.originalText ||
+    matchesSpreadsheetFormattedText(current, row.originalText);
+  const hasTranslatedText = row.translatedText.trim().length > 0;
+  const matchesTranslated =
+    hasTranslatedText &&
+    (current === row.translatedText ||
+      matchesSpreadsheetFormattedText(current, row.translatedText));
+
+  if (!matchesOriginal && !matchesTranslated) {
     throw new Error(
       [
         `Source text mismatch at ${row.jsonPointer}.`,
